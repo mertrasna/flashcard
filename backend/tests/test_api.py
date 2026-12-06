@@ -170,6 +170,8 @@ def test_csv_import_header_errors(admin):
 def test_migrations_upgrade_a_pre_alembic_database(anon):
     """Like the Azure database today: tables made by create_all, no alembic_version."""
     with engine.begin() as db:
+        db.execute(text("DROP TABLE review_logs"))
+        db.execute(text("DROP TABLE review_states"))
         db.execute(text("DROP TABLE cards"))
         db.execute(text("DROP TABLE decks"))
         db.execute(text("DROP TABLE levels"))
@@ -186,7 +188,7 @@ def test_migrations_upgrade_a_pre_alembic_database(anon):
     upgrade_to_latest()  # running again changes nothing
 
     with engine.connect() as db:
-        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0002"
+        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
         assert db.execute(text("SELECT COUNT(*) FROM cards")).scalar() == 0
         assert db.execute(text("SELECT COUNT(*) FROM decks WHERE kind = 'chapter'")).scalar() == 48
         assert db.execute(text("SELECT COUNT(*) FROM decks WHERE name = 'old deck'")).scalar() == 0

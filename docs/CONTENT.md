@@ -22,6 +22,8 @@ chapter 3), so you can send classmates a direct link to this week's chapter.
 | Add, edit, delete words | no | yes |
 | Import a CSV file | no | yes |
 | Rename a chapter (e.g. "Kapitel 3: Essen") | no | yes |
+| Make personal decks and change their words | yes, own only | yes, own only |
+| See someone else's personal deck | no | no |
 
 The server enforces this (it answers `403` to a non-admin), not just the page,
 so hiding a button is never the only protection. Who is admin is set by
@@ -71,10 +73,23 @@ Rules:
 Making the file: in Excel or Numbers, type the header in row 1 and one word per
 row, then **File > Save As / Export > CSV (UTF-8)**. UTF-8 matters for ä, ö, ü and ß.
 
-## What's next
+## Personal decks
 
-- Phase 3: personal decks. The `decks` table already has `kind` (`chapter` or
-  `personal`) and `owner_id`, and the permission rules above already handle
-  "owner can edit their own personal deck".
-- Phase 4: spaced repetition (FSRS). That adds a separate table of each user's
-  review history per card, so the shared chapter words stay the same for everyone.
+Under **My decks** on the home page, anyone can press **+ New deck** to make
+their own deck: words from a film, a song, work. Personal decks have the same
+fields, **Add word** and **Import CSV** as chapters, plus **Rename** and
+**Delete deck**.
+
+They are private: only the owner can see them. Not even admins can open someone
+else's deck; the server answers `404 Not found` so it doesn't even reveal that
+the deck exists. Limits: 100 decks per person, 2000 words per deck (chapters
+too).
+
+## Studying
+
+Every deck has **Study now** (spaced repetition, see [STUDY.md](STUDY.md)) and
+**Browse all** (flip through every word; doesn't change your schedule).
+
+Editing a word (fixing a typo) keeps everyone's progress on it. Deleting a
+word, or importing with **Replace the current words**, deletes everyone's
+progress on those words, because they're gone.

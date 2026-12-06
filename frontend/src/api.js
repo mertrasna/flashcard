@@ -8,10 +8,16 @@ export function setUnauthorizedHandler(fn) {
   onUnauthorized = fn;
 }
 
+// Your time zone, e.g. "Europe/Berlin". The server uses it to know when your
+// day starts, for "due today" and the new-cards-per-day limit.
+const TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+
 async function request(method, path, body) {
+  const headers = { "X-Timezone": TIMEZONE };
+  if (body) headers["Content-Type"] = "application/json";
   const res = await fetch(`/api${path}`, {
     method,
-    headers: body ? { "Content-Type": "application/json" } : undefined,
+    headers,
     body: body ? JSON.stringify(body) : undefined,
   });
   if (res.status === 401 && !path.startsWith("/auth/")) onUnauthorized();
@@ -39,8 +45,11 @@ export const api = {
   login: (email, password) => request("POST", "/auth/login", { email, password }),
   logout: () => request("POST", "/auth/logout"),
 
-  // Levels, chapters and cards
+  // Levels, chapters, personal decks and cards
   listLevels: () => request("GET", "/levels"),
+  myDecks: () => request("GET", "/decks"),
+  createDeck: (name) => request("POST", "/decks", { name }),
+  deleteDeck: (id) => request("DELETE", `/decks/${id}`),
   getDeck: (id) => request("GET", `/decks/${id}`),
   renameDeck: (id, name) => request("PUT", `/decks/${id}`, { name }),
   listCards: (deckId) => request("GET", `/decks/${deckId}/cards`),
@@ -48,4 +57,8 @@ export const api = {
   updateCard: (id, card) => request("PUT", `/cards/${id}`, card),
   deleteCard: (id) => request("DELETE", `/cards/${id}`),
   importCsv: (deckId, csv, replace) => request("POST", `/decks/${deckId}/import`, { csv, replace }),
+
+  // Spaced repetition
+  study: (deckId) => request("GET", `/decks/${deckId}/study`),
+  review: (cardId, rating, durationMs) => request("POST", `/cards/${cardId}/review`, { rating, duration_ms: durationMs }),
 };

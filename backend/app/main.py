@@ -1,4 +1,4 @@
-"""Flashcard API.
+"""Vokabelbuch API.
 
 All API routes live under /api. Everything else is the React frontend, which
 the Docker image copies into ./static, so one container serves both.
@@ -6,18 +6,22 @@ the Docker image copies into ./static, so one container serves both.
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import APIRouter, Depends, FastAPI, HTTPException
+from dataclasses import dataclass
+from datetime import datetime, timezone
+
+from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import delete, func, select, text
+from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.orm import Session
 
-from . import auth
+from . import auth, srs
 from .csv_import import CsvError, parse_cards
 from .db import get_session
 from .migrate import upgrade_to_latest
-from .models import Card, Deck, Level, User
+from .models import Card, Deck, Level, ReviewLog, ReviewState, User
 from .schemas import (
     CardIn, CardOut, ChapterOut, DeckIn, DeckOut, ImportIn, ImportOut, LevelOut,
+    ReviewIn, ReviewOut, StudyItem, StudyOut,
 )
 from .security import current_user
 
@@ -28,7 +32,7 @@ async def lifespan(app: FastAPI):
     yield
 
 
-app = FastAPI(title="Flashcard API", lifespan=lifespan)
+app = FastAPI(title="Vokabelbuch API", lifespan=lifespan)
 app.include_router(auth.router)
 
 # Every route on this router needs a logged-in user; FastAPI runs
@@ -46,16 +50,21 @@ def health(session: Session = Depends(get_session)):
 # ---------- Who may do what ----------
 #
 #   chapter decks:  every logged-in user can read; only admins can change
-#   personal decks: only the owner (and admins) can read or change (Phase 3)
+#   personal decks: only the owner can read or change them. Admins can't see
+#                   other people's personal decks either.
+
+MAX_PERSONAL_DECKS = 100   # per user
+MAX_CARDS_PER_DECK = 2000  # so nobody can fill the database by accident
+
 
 def can_read(user: User, deck: Deck) -> bool:
-    return deck.kind == "chapter" or user.role == "admin" or deck.owner_id == user.id
+    return deck.kind == "chapter" or deck.owner_id == user.id
 
 
 def can_edit(user: User, deck: Deck) -> bool:
-    if user.role == "admin":
-        return True
-    return deck.kind == "personal" and deck.owner_id == user.id
+    if deck.kind == "chapter":
+        return user.role == "admin"
+    return deck.owner_id == user.id
 
 
 def _get_deck(session: Session, deck_id: int, user: User, edit: bool = False) -> Deck:
@@ -68,50 +77,155 @@ def _get_deck(session: Session, deck_id: int, user: User, edit: bool = False) ->
     return deck
 
 
-def _deck_out(session: Session, deck: Deck, user: User) -> DeckOut:
-    count = session.scalar(select(func.count(Card.id)).where(Card.deck_id == deck.id))
+def _check_room(session: Session, deck_id: int, adding: int) -> None:
+    count = session.scalar(select(func.count(Card.id)).where(Card.deck_id == deck_id))
+    if count + adding > MAX_CARDS_PER_DECK:
+        raise HTTPException(status_code=422, detail=f"A deck can hold at most {MAX_CARDS_PER_DECK} words "
+                                                    f"(this one has {count}).")
+
+
+def _forget_cards(session: Session, card_ids) -> None:
+    """Delete everyone's review history for these cards (before deleting the cards).
+
+    Postgres would do this by itself (ON DELETE CASCADE), but SQLite in the
+    tests doesn't enforce foreign keys, so we do it explicitly.
+    """
+    session.execute(delete(ReviewState).where(ReviewState.card_id.in_(card_ids)))
+    session.execute(delete(ReviewLog).where(ReviewLog.card_id.in_(card_ids)))
+
+
+# ---------- "Today" for the logged-in user ----------
+
+@dataclass
+class Today:
+    now: datetime
+    start: datetime  # local midnight, in UTC
+    end: datetime    # next local midnight, in UTC
+
+
+def today(x_timezone: str | None = Header(default=None)) -> Today:
+    """FastAPI dependency. The page sends X-Timezone: Europe/Berlin (see api.js)."""
+    now = datetime.now(timezone.utc)
+    start, end = srs.today_bounds(now, srs.user_zone(x_timezone))
+    return Today(now, start, end)
+
+
+def deck_stats(session: Session, user: User, deck_ids: list[int], day: Today) -> dict[int, dict]:
+    """For each deck: how many words, and the user's due / new / learned counts."""
+    stats = {d: {"card_count": 0, "due": 0, "new": 0, "learned": 0} for d in deck_ids}
+    if not deck_ids:
+        return stats
+    totals = session.execute(
+        select(Card.deck_id, func.count(Card.id))
+        .where(Card.deck_id.in_(deck_ids)).group_by(Card.deck_id)
+    ).all()
+    for deck_id, count in totals:
+        stats[deck_id]["card_count"] = count
+
+    one_if = lambda cond: func.coalesce(func.sum(case((cond, 1), else_=0)), 0)  # noqa: E731
+    progress = session.execute(
+        select(
+            Card.deck_id,
+            func.count(ReviewState.id),                       # cards started
+            one_if(ReviewState.due < day.end),                # due today
+            one_if(ReviewState.state == srs.LEARNED),         # learned
+            one_if(ReviewState.created_at >= day.start),      # started today
+        )
+        .join(ReviewState, ReviewState.card_id == Card.id)
+        .where(ReviewState.user_id == user.id, Card.deck_id.in_(deck_ids))
+        .group_by(Card.deck_id)
+    ).all()
+    started = {d: (0, 0) for d in deck_ids}
+    for deck_id, seen, due, learned, started_today in progress:
+        stats[deck_id]["due"] = due
+        stats[deck_id]["learned"] = learned
+        started[deck_id] = (seen, started_today)
+    for deck_id, (seen, started_today) in started.items():
+        unseen = stats[deck_id]["card_count"] - seen
+        stats[deck_id]["new"] = max(0, min(unseen, srs.NEW_CARDS_PER_DAY - started_today))
+    return stats
+
+
+def _deck_out(session: Session, deck: Deck, user: User, day: Today) -> DeckOut:
     return DeckOut(
         id=deck.id, name=deck.name, kind=deck.kind,
         level=deck.level.code if deck.level else None, chapter=deck.chapter,
-        card_count=count, can_edit=can_edit(user, deck),
+        can_edit=can_edit(user, deck),
+        **deck_stats(session, user, [deck.id], day)[deck.id],
     )
 
 
 # ---------- Levels and chapters ----------
 
 @api.get("/levels", response_model=list[LevelOut])
-def list_levels(session: Session = Depends(get_session)):
-    """All levels with their 8 chapters and how many words each has."""
+def list_levels(session: Session = Depends(get_session), user: User = Depends(current_user),
+                day: Today = Depends(today)):
+    """All levels with their 8 chapters, word counts and the user's progress."""
     rows = session.execute(
-        select(Level.code, Deck.id, Deck.chapter, Deck.name, func.count(Card.id))
+        select(Level.code, Deck.id, Deck.chapter, Deck.name)
         .join(Deck, Deck.level_id == Level.id)
-        .outerjoin(Card, Card.deck_id == Deck.id)
         .where(Deck.kind == "chapter")
-        .group_by(Level.code, Level.position, Deck.id, Deck.chapter, Deck.name)
         .order_by(Level.position, Deck.chapter)
     ).all()
+    stats = deck_stats(session, user, [r.id for r in rows], day)
     levels: dict[str, LevelOut] = {}
-    for code, deck_id, chapter, name, count in rows:
+    for code, deck_id, chapter, name in rows:
         level = levels.setdefault(code, LevelOut(code=code, chapters=[]))
-        level.chapters.append(ChapterOut(deck_id=deck_id, chapter=chapter, name=name, card_count=count))
+        level.chapters.append(ChapterOut(deck_id=deck_id, chapter=chapter, name=name, **stats[deck_id]))
     return list(levels.values())
 
 
 # ---------- Decks ----------
 
+@api.get("/decks", response_model=list[DeckOut])
+def my_decks(session: Session = Depends(get_session), user: User = Depends(current_user),
+             day: Today = Depends(today)):
+    """The logged-in user's personal decks."""
+    decks = session.scalars(
+        select(Deck).where(Deck.kind == "personal", Deck.owner_id == user.id).order_by(Deck.name, Deck.id)
+    ).all()
+    stats = deck_stats(session, user, [d.id for d in decks], day)
+    return [DeckOut(id=d.id, name=d.name, kind=d.kind, can_edit=True, **stats[d.id]) for d in decks]
+
+
+@api.post("/decks", response_model=DeckOut, status_code=201)
+def create_deck(body: DeckIn, session: Session = Depends(get_session), user: User = Depends(current_user),
+                day: Today = Depends(today)):
+    """Create a personal deck. Chapter decks are made by migrations, not here."""
+    count = session.scalar(select(func.count(Deck.id)).where(Deck.kind == "personal", Deck.owner_id == user.id))
+    if count >= MAX_PERSONAL_DECKS:
+        raise HTTPException(status_code=422, detail=f"You can have at most {MAX_PERSONAL_DECKS} decks.")
+    deck = Deck(name=body.name.strip(), kind="personal", owner_id=user.id)
+    session.add(deck)
+    session.commit()
+    return _deck_out(session, deck, user, day)
+
+
 @api.get("/decks/{deck_id}", response_model=DeckOut)
-def get_deck(deck_id: int, session: Session = Depends(get_session), user: User = Depends(current_user)):
-    return _deck_out(session, _get_deck(session, deck_id, user), user)
+def get_deck(deck_id: int, session: Session = Depends(get_session), user: User = Depends(current_user),
+             day: Today = Depends(today)):
+    return _deck_out(session, _get_deck(session, deck_id, user), user, day)
 
 
 @api.put("/decks/{deck_id}", response_model=DeckOut)
 def rename_deck(deck_id: int, body: DeckIn, session: Session = Depends(get_session),
-                user: User = Depends(current_user)):
-    """Give a chapter its textbook title, e.g. "Kapitel 3: Essen und Trinken"."""
+                user: User = Depends(current_user), day: Today = Depends(today)):
+    """Rename a personal deck, or give a chapter its textbook title (admins)."""
     deck = _get_deck(session, deck_id, user, edit=True)
     deck.name = body.name.strip()
     session.commit()
-    return _deck_out(session, deck, user)
+    return _deck_out(session, deck, user, day)
+
+
+@api.delete("/decks/{deck_id}", status_code=204)
+def delete_deck(deck_id: int, session: Session = Depends(get_session), user: User = Depends(current_user)):
+    """Delete one of your personal decks with all its words and review history."""
+    deck = _get_deck(session, deck_id, user, edit=True)
+    if deck.kind != "personal":
+        raise HTTPException(status_code=403, detail="Chapter decks can't be deleted")
+    _forget_cards(session, select(Card.id).where(Card.deck_id == deck.id))
+    session.delete(deck)  # its cards go with it (cascade in models.py)
+    session.commit()
 
 
 # ---------- Cards ----------
@@ -125,6 +239,7 @@ def list_cards(deck_id: int, session: Session = Depends(get_session), user: User
 def create_card(deck_id: int, body: CardIn, session: Session = Depends(get_session),
                 user: User = Depends(current_user)):
     _get_deck(session, deck_id, user, edit=True)
+    _check_room(session, deck_id, 1)
     card = Card(deck_id=deck_id, **body.model_dump())
     session.add(card)
     session.commit()
@@ -142,17 +257,20 @@ def import_cards(deck_id: int, body: ImportIn, session: Session = Depends(get_se
         raise HTTPException(status_code=422, detail=e.errors)
     replaced = 0
     if body.replace:
+        # Replacing also resets everyone's progress on the old words.
+        _forget_cards(session, select(Card.id).where(Card.deck_id == deck_id))
         replaced = session.execute(delete(Card).where(Card.deck_id == deck_id)).rowcount
+    _check_room(session, deck_id, len(cards))
     session.add_all(Card(deck_id=deck_id, **c.model_dump()) for c in cards)
     session.commit()
     return ImportOut(imported=len(cards), replaced=replaced)
 
 
-def _get_card(session: Session, card_id: int, user: User) -> Card:
+def _get_card(session: Session, card_id: int, user: User, edit: bool = True) -> Card:
     card = session.get(Card, card_id)
     if card is None or not can_read(user, card.deck):
         raise HTTPException(status_code=404, detail="Card not found")
-    if not can_edit(user, card.deck):
+    if edit and not can_edit(user, card.deck):
         raise HTTPException(status_code=403, detail="Only admins can change chapter words")
     return card
 
@@ -160,6 +278,7 @@ def _get_card(session: Session, card_id: int, user: User) -> Card:
 @api.put("/cards/{card_id}", response_model=CardOut)
 def update_card(card_id: int, body: CardIn, session: Session = Depends(get_session),
                 user: User = Depends(current_user)):
+    """Fixing a typo keeps everyone's progress on the card."""
     card = _get_card(session, card_id, user)
     for field, value in body.model_dump().items():
         setattr(card, field, value)
@@ -169,8 +288,67 @@ def update_card(card_id: int, body: CardIn, session: Session = Depends(get_sessi
 
 @api.delete("/cards/{card_id}", status_code=204)
 def delete_card(card_id: int, session: Session = Depends(get_session), user: User = Depends(current_user)):
-    session.delete(_get_card(session, card_id, user))
+    card = _get_card(session, card_id, user)
+    _forget_cards(session, [card.id])
+    session.delete(card)
     session.commit()
+
+
+# ---------- Spaced repetition (Phase 4) ----------
+
+def _kind(rs: ReviewState | None) -> str:
+    if rs is None:
+        return "new"
+    return "review" if rs.state == srs.LEARNED else "learning"
+
+
+def _study_item(card: Card, rs: ReviewState | None, now: datetime) -> StudyItem:
+    return StudyItem(
+        card=CardOut.model_validate(card), kind=_kind(rs),
+        due=srs.as_utc(rs.due) if rs else None,
+        previews=srs.previews(card.id, rs, now),
+    )
+
+
+@api.get("/decks/{deck_id}/study", response_model=StudyOut)
+def study_queue(deck_id: int, session: Session = Depends(get_session), user: User = Depends(current_user),
+                day: Today = Depends(today)):
+    """Today's session for this deck: cards due today, then new cards up to the daily limit."""
+    deck = _get_deck(session, deck_id, user)
+    rows = session.execute(
+        select(Card, ReviewState)
+        .outerjoin(ReviewState, and_(ReviewState.card_id == Card.id, ReviewState.user_id == user.id))
+        .where(Card.deck_id == deck.id)
+        .order_by(Card.id)
+    ).all()
+    due = sorted(((c, rs) for c, rs in rows if rs and srs.as_utc(rs.due) < day.end),
+                 key=lambda pair: pair[1].due)
+    started_today = sum(1 for _, rs in rows if rs and srs.as_utc(rs.created_at) >= day.start)
+    new_left = max(0, srs.NEW_CARDS_PER_DAY - started_today)
+    new = [(c, None) for c, rs in rows if rs is None][:new_left]
+    return StudyOut(items=[_study_item(c, rs, day.now) for c, rs in due + new])
+
+
+@api.post("/cards/{card_id}/review", response_model=ReviewOut)
+def review_card(card_id: int, body: ReviewIn, session: Session = Depends(get_session),
+                user: User = Depends(current_user), day: Today = Depends(today)):
+    """Record an answer (1 Again, 2 Hard, 3 Good, 4 Easy) and schedule the card's next review."""
+    card = _get_card(session, card_id, user, edit=False)
+    rs = session.scalar(select(ReviewState).where(ReviewState.user_id == user.id,
+                                                  ReviewState.card_id == card.id))
+    updated = srs.review(card.id, rs, body.rating, day.now)
+    if rs is None:
+        rs = ReviewState(user_id=user.id, card_id=card.id, reps=0, lapses=0, created_at=day.now)
+        session.add(rs)
+    elif rs.state == srs.LEARNED and body.rating == 1:
+        rs.lapses += 1  # knew it, then forgot it
+    srs.copy_into(rs, updated)
+    rs.reps += 1
+    session.add(ReviewLog(user_id=user.id, card_id=card.id, rating=body.rating,
+                          reviewed_at=day.now, duration_ms=body.duration_ms))
+    session.commit()
+    again = _study_item(card, rs, day.now) if updated.due < day.end else None
+    return ReviewOut(due=updated.due, interval=srs.format_interval(updated.due - day.now), again=again)
 
 
 app.include_router(api)

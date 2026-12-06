@@ -17,6 +17,7 @@ version to the next. **Alembic** is the standard migration tool for SQLAlchemy.
 backend/app/migrations/versions/
   0001_baseline.py              the tables as they were (login, decks, cards)
   0002_levels_and_chapters.py   Phase 2
+  0003_spaced_repetition.py     Phase 4: review_states and review_logs (only adds tables)
 ```
 
 - Alembic adds one tiny table, `alembic_version`, holding the number of the

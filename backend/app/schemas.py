@@ -1,4 +1,5 @@
 """Request and response shapes for the API (validated by Pydantic)."""
+from datetime import datetime
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
@@ -17,6 +18,10 @@ class DeckOut(BaseModel):
     chapter: int | None = None
     card_count: int = 0
     can_edit: bool = False     # lets the page show or hide the edit controls
+    # Spaced repetition, for the logged-in user (Phase 4):
+    due: int = 0               # cards to review today
+    new: int = 0               # new cards they can still start today
+    learned: int = 0           # cards past the learning steps
 
 
 class ChapterOut(BaseModel):
@@ -24,6 +29,9 @@ class ChapterOut(BaseModel):
     chapter: int
     name: str
     card_count: int
+    due: int = 0
+    new: int = 0
+    learned: int = 0
 
 
 class LevelOut(BaseModel):
@@ -85,6 +93,31 @@ class ImportIn(BaseModel):
 class ImportOut(BaseModel):
     imported: int
     replaced: int
+
+
+# ---------- Spaced repetition ----------
+
+class StudyItem(BaseModel):
+    card: CardOut
+    kind: Literal["new", "learning", "review"]
+    due: datetime | None          # None for new cards
+    previews: dict[int, str]      # rating -> next interval, e.g. {1: "1m", 3: "10m", 4: "8d"}
+
+
+class StudyOut(BaseModel):
+    items: list[StudyItem]        # learning and review cards first, then new ones
+
+
+class ReviewIn(BaseModel):
+    rating: int = Field(ge=1, le=4)                                # 1 Again, 2 Hard, 3 Good, 4 Easy
+    duration_ms: int | None = Field(default=None, ge=0, le=3_600_000)
+
+
+class ReviewOut(BaseModel):
+    due: datetime
+    interval: str                 # "10m", "3d", ...
+    # The card again, if it comes back later in today's session (learning steps).
+    again: StudyItem | None = None
 
 
 # ---------- Auth ----------

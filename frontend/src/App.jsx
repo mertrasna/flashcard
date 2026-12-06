@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api.js";
 
 const LOGIN_ERRORS = {
@@ -6,14 +6,17 @@ const LOGIN_ERRORS = {
   unverified: "Your Google account's email isn't verified yet.",
 };
 
-// Where you are is kept in the address bar, e.g. /#/A1/3 = level A1, chapter 3.
-// So refresh keeps your place, Back works, and you can send a classmate a link.
+// Where you are is kept in the address bar, so refresh keeps your place, Back
+// works, and you can send a classmate a link:
+//   /#/A1/3   level A1, chapter 3
+//   /#/my/12  your personal deck 12
 function readHash() {
-  const [, level, chapter] = window.location.hash.split("/");
-  return { level: level || null, chapter: chapter ? Number(chapter) : null };
+  const [, a, b] = window.location.hash.split("/");
+  if (a === "my") return { mine: b ? Number(b) : null };
+  return { level: a || null, chapter: b ? Number(b) : null };
 }
-function go(level, chapter) {
-  window.location.hash = level ? (chapter ? `/${level}/${chapter}` : `/${level}`) : "";
+function go(path) {
+  window.location.hash = path ? `/${path}` : "";
 }
 
 export default function App() {
@@ -21,6 +24,7 @@ export default function App() {
   const [user, setUser] = useState(undefined);
   const [place, setPlace] = useState(readHash);
   const [levels, setLevels] = useState(null);
+  const [myDecks, setMyDecks] = useState(null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -31,13 +35,17 @@ export default function App() {
     return () => window.removeEventListener("hashchange", onHash);
   }, []);
 
-  const loadLevels = () => api.listLevels().then(setLevels).catch((e) => setError(e.message));
-  useEffect(() => { if (user) loadLevels(); }, [user]);
+  // Reloaded after every change, so the word and "due" counts stay right.
+  const loadAll = () => Promise.all([api.listLevels(), api.myDecks()])
+    .then(([l, d]) => { setLevels(l); setMyDecks(d); })
+    .catch((e) => setError(e.message));
+  useEffect(() => { if (user) loadAll(); }, [user]);
 
   async function logout() {
     await api.logout().catch(() => {});
     setError("");
     setLevels(null);
+    setMyDecks(null);
     setUser(null);
   }
 
@@ -46,26 +54,33 @@ export default function App() {
 
   const level = levels?.find((l) => l.code === place.level);
   const chapter = level?.chapters.find((c) => c.chapter === place.chapter);
+  const mine = myDecks?.find((d) => d.id === place.mine);
 
-  let content;
-  if (!levels) content = <p className="muted">Loading...</p>;
-  else if (chapter) content = <ChapterView key={chapter.deck_id} level={level} chapter={chapter} onChanged={loadLevels} onError={setError} />;
-  else if (level) content = <ChapterList level={level} />;
-  else content = <LevelList levels={levels} />;
+  let content, crumbs = null;
+  if (!levels || !myDecks) content = <p className="muted">Loading...</p>;
+  else if (chapter) {
+    content = <DeckView key={chapter.deck_id} deckId={chapter.deck_id} prefix={level.code} onChanged={loadAll} onError={setError} />;
+    crumbs = <><button className="link" onClick={() => go(level.code)}>{level.code}</button><span>/</span><span>Kapitel {chapter.chapter}</span></>;
+  } else if (level) {
+    content = <ChapterList level={level} />;
+    crumbs = <span>{level.code}</span>;
+  } else if (mine) {
+    content = <DeckView key={mine.id} deckId={mine.id} onChanged={loadAll} onError={setError} onDeleted={() => { go(null); loadAll(); }} />;
+    crumbs = <span>{mine.name}</span>;
+  } else content = <Home levels={levels} myDecks={myDecks} onChanged={loadAll} onError={setError} />;
 
   return (
     <main>
       <header className="row">
-        <h1 onClick={() => go(null)}>Flashcards</h1>
-        <span className="muted">{user.email}{user.role === "admin" && " (admin)"}</span>
+        <h1 onClick={() => go(null)}>Vokabelbuch</h1>
+        <span className="muted email">{user.email}{user.role === "admin" && " (admin)"}</span>
         <button className="link" onClick={logout}>Log out</button>
       </header>
-      {level && (
+      {crumbs && (
         <nav className="crumbs">
-          <button className="link" onClick={() => go(null)}>Levels</button>
+          <button className="link" onClick={() => go(null)}>Home</button>
           <span>/</span>
-          {chapter ? <button className="link" onClick={() => go(level.code)}>{level.code}</button> : <span>{level.code}</span>}
-          {chapter && <><span>/</span><span>Kapitel {chapter.chapter}</span></>}
+          {crumbs}
         </nav>
       )}
       {error && <p className="error">{error}</p>}
@@ -74,22 +89,85 @@ export default function App() {
   );
 }
 
-function LevelList({ levels }) {
+// "3 due · 5 new", or "All done" when there's nothing to study today.
+function DueBadge({ due, new: fresh, total }) {
+  if (!total) return null;
+  if (!due && !fresh) return <span className="badge done">All done today</span>;
   return (
-    <section>
-      <h2 className="title">Choose your level</h2>
-      <div className="tiles">
-        {levels.map((l) => {
-          const words = l.chapters.reduce((sum, c) => sum + c.card_count, 0);
-          return (
-            <button key={l.code} className="tile" onClick={() => go(l.code)}>
-              <strong>{l.code}</strong>
-              <span>{words} words</span>
-            </button>
-          );
-        })}
-      </div>
-    </section>
+    <span className="badge">
+      {due > 0 && <span className="due">{due} due</span>}
+      {due > 0 && fresh > 0 && " · "}
+      {fresh > 0 && <span className="new">{fresh} new</span>}
+    </span>
+  );
+}
+
+// How many of the words you've learned (past the first learning steps).
+function Progress({ learned, total }) {
+  if (!total) return null;
+  const pct = Math.round((100 * learned) / total);
+  return (
+    <span className="progress" title={`${learned} of ${total} words learned`}>
+      <span className="bar"><span style={{ width: `${pct}%` }} /></span>
+      <span className="label">{learned}/{total} learned</span>
+    </span>
+  );
+}
+
+const sum = (list, key) => list.reduce((n, x) => n + x[key], 0);
+
+function Home({ levels, myDecks, onChanged, onError }) {
+  async function newDeck() {
+    const name = prompt("Name of your new deck", "My words");
+    if (!name || !name.trim()) return;
+    try {
+      const deck = await api.createDeck(name);
+      await onChanged();
+      go(`my/${deck.id}`);
+    } catch (e) {
+      onError(e.message);
+    }
+  }
+
+  return (
+    <>
+      <section>
+        <h2 className="title">Choose your level</h2>
+        <div className="tiles">
+          {levels.map((l) => {
+            const words = sum(l.chapters, "card_count");
+            return (
+              <button key={l.code} className="tile" onClick={() => go(l.code)}>
+                <strong>{l.code}</strong>
+                <span>{words} words</span>
+                <DueBadge due={sum(l.chapters, "due")} new={sum(l.chapters, "new")} total={words} />
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="my-decks">
+        <div className="row">
+          <h2>My decks</h2>
+          <button className="secondary" onClick={newDeck}>+ New deck</button>
+        </div>
+        {myDecks.length === 0 ? (
+          <p className="muted">Your own words, private to you. Make a deck for words from a film, a song or work.</p>
+        ) : (
+          <div className="tiles">
+            {myDecks.map((d) => (
+              <button key={d.id} className="tile chapter" onClick={() => go(`my/${d.id}`)}>
+                <span className="name">{d.name}</span>
+                <span>{d.card_count} words</span>
+                <DueBadge due={d.due} new={d.new} total={d.card_count} />
+                <Progress learned={d.learned} total={d.card_count} />
+              </button>
+            ))}
+          </div>
+        )}
+      </section>
+    </>
   );
 }
 
@@ -99,10 +177,12 @@ function ChapterList({ level }) {
       <h2 className="title">{level.code}: choose a chapter</h2>
       <div className="tiles">
         {level.chapters.map((c) => (
-          <button key={c.deck_id} className="tile chapter" onClick={() => go(level.code, c.chapter)}>
+          <button key={c.deck_id} className="tile chapter" onClick={() => go(`${level.code}/${c.chapter}`)}>
             <strong>{c.chapter}</strong>
             <span className="name">{c.name}</span>
             <span>{c.card_count} words</span>
+            <DueBadge due={c.due} new={c.new} total={c.card_count} />
+            <Progress learned={c.learned} total={c.card_count} />
           </button>
         ))}
       </div>
@@ -110,19 +190,20 @@ function ChapterList({ level }) {
   );
 }
 
-// ---------- One chapter: browse, study, and (admins) edit ----------
+// ---------- One deck (chapter or personal): study, browse, and edit ----------
 
 const EMPTY = { front: "", back: "", gender: "", plural: "", praeteritum: "", partizip2: "", example: "" };
 
-function ChapterView({ level, chapter, onChanged, onError }) {
+function DeckView({ deckId, prefix, onChanged, onError, onDeleted }) {
   const [deck, setDeck] = useState(null);
   const [cards, setCards] = useState([]);
-  const [studying, setStudying] = useState(false);
+  const [mode, setMode] = useState(null); // null, "study" (spaced repetition) or "browse"
   const [editing, setEditing] = useState(null); // card id, "new", or null
   const [importing, setImporting] = useState(false);
   const [filter, setFilter] = useState("");
 
-  const load = () => Promise.all([api.getDeck(chapter.deck_id), api.listCards(chapter.deck_id)])
+  const personal = deck?.kind === "personal";
+  const load = () => Promise.all([api.getDeck(deckId), api.listCards(deckId)])
     .then(([d, c]) => { setDeck(d); setCards(c); })
     .catch((e) => onError(e.message));
   useEffect(() => { load(); }, []);
@@ -130,7 +211,7 @@ function ChapterView({ level, chapter, onChanged, onError }) {
 
   async function save(card) {
     try {
-      if (editing === "new") await api.createCard(chapter.deck_id, card);
+      if (editing === "new") await api.createCard(deckId, card);
       else await api.updateCard(editing, card);
       setEditing(editing === "new" ? "new" : null); // keep the form open to add the next word
       reload();
@@ -148,28 +229,52 @@ function ChapterView({ level, chapter, onChanged, onError }) {
   }
 
   async function rename() {
-    const name = prompt("Chapter title", deck.name);
+    const name = prompt(personal ? "Deck name" : "Chapter title", deck.name);
     if (!name || !name.trim()) return;
     await api.renameDeck(deck.id, name).catch((e) => onError(e.message));
     reload();
   }
 
+  async function removeDeck() {
+    if (!confirm(`Delete the deck "${deck.name}" and all ${cards.length} words in it? This can't be undone.`)) return;
+    try {
+      await api.deleteDeck(deck.id);
+      onDeleted();
+    } catch (e) {
+      onError(e.message);
+    }
+  }
+
   if (!deck) return <p className="muted">Loading...</p>;
-  if (studying) return <Study cards={cards} onDone={() => setStudying(false)} />;
+  const done = () => { setMode(null); reload(); };
+  if (mode === "study") return <Study deckId={deckId} onDone={done} onError={onError} />;
+  if (mode === "browse") return <Browse cards={cards} onDone={done} />;
 
   const q = filter.trim().toLowerCase();
   const shown = q ? cards.filter((c) => `${c.front} ${c.back}`.toLowerCase().includes(q)) : cards;
+  const toStudy = deck.due + deck.new;
 
   return (
     <section>
-      <div className="row">
-        <h2>{level.code} · {deck.name}</h2>
+      <div className="row wrap">
+        <h2>{prefix && `${prefix} · `}{deck.name}</h2>
         {deck.can_edit && <button className="link" onClick={rename}>Rename</button>}
-        <button disabled={cards.length === 0} onClick={() => setStudying(true)}>Study {cards.length} words</button>
+        {personal && <button className="danger" onClick={removeDeck}>Delete deck</button>}
       </div>
 
+      {cards.length > 0 && (
+        <div className="row wrap study-bar">
+          <button disabled={toStudy === 0} onClick={() => setMode("study")}>
+            {toStudy === 0 ? "All done for today" : "Study now"}
+          </button>
+          <DueBadge due={deck.due} new={deck.new} total={cards.length} />
+          <Progress learned={deck.learned} total={cards.length} />
+          <button className="link" onClick={() => setMode("browse")}>Browse all {cards.length}</button>
+        </div>
+      )}
+
       {deck.can_edit && (
-        <div className="row admin-bar">
+        <div className={`row wrap ${personal ? "edit-bar" : "admin-bar"}`}>
           <button className="secondary" onClick={() => { setEditing("new"); setImporting(false); }}>+ Add word</button>
           <button className="secondary" onClick={() => { setImporting(!importing); setEditing(null); }}>Import CSV</button>
         </div>
@@ -178,10 +283,10 @@ function ChapterView({ level, chapter, onChanged, onError }) {
       {editing === "new" && <CardForm initial={EMPTY} onSave={save} onCancel={() => setEditing(null)} submitLabel="Add word" />}
 
       {cards.length === 0 && (
-        <p className="muted">No words in this chapter yet.{deck.can_edit && " Add some above or import a CSV file."}</p>
+        <p className="muted">No words in this {personal ? "deck" : "chapter"} yet.{deck.can_edit && " Add some above or import a CSV file."}</p>
       )}
       {cards.length > 8 && (
-        <input className="filter" placeholder="Search this chapter" value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input className="filter" placeholder={`Search this ${personal ? "deck" : "chapter"}`} value={filter} onChange={(e) => setFilter(e.target.value)} />
       )}
       <ul className="cards">
         {shown.map((c) => editing === c.id ? (
@@ -290,14 +395,14 @@ function CsvImport({ deckId, hasCards, onDone }) {
         A .csv file with a header line. Required columns: <code>german</code>, <code>english</code>.
         Optional: <code>gender</code> (der/die/das), <code>plural</code>, <code>praeteritum</code>,{" "}
         <code>partizip2</code>, <code>example</code>.{" "}
-        <a href={TEMPLATE} download="chapter-template.csv">Download a template</a>
+        <a href={TEMPLATE} download="words-template.csv">Download a template</a>
       </p>
       <div className="row">
         <input type="file" accept=".csv,text/csv" onChange={(e) => setFile(e.target.files[0] || null)} />
         {hasCards && (
           <label className="check">
             <input type="checkbox" checked={replace} onChange={(e) => setReplace(e.target.checked)} />
-            Replace this chapter's words
+            Replace the current words
           </label>
         )}
         <button disabled={!file || busy}>{busy ? "Importing..." : "Import"}</button>
@@ -316,7 +421,161 @@ const TEMPLATE = "data:text/csv;charset=utf-8," + encodeURIComponent(
   "laufen,to run,,,lief,ist gelaufen,Ich laufe jeden Tag.\n",
 );
 
-// ---------- Study mode ----------
+// ---------- Study: spaced repetition (FSRS) ----------
+//
+// The server gives today's cards: ones due for review first, then new ones.
+// You see one side, press Show answer, then say how well you knew it. The
+// server picks the next date. Cards still in their first learning steps
+// (1 minute, 10 minutes) come back later in this same session.
+
+const RATINGS = [
+  { value: 1, label: "Again", key: "1", cls: "again" },
+  { value: 2, label: "Hard", key: "2", cls: "hard" },
+  { value: 3, label: "Good", key: "3", cls: "good" },
+  { value: 4, label: "Easy", key: "4", cls: "easy" },
+];
+
+// Learning cards that are due come first; then the main queue; and if only
+// learning cards are left, show the soonest one early (like Anki does).
+function pickNext(learning, queue) {
+  const now = Date.now();
+  if (learning.length && new Date(learning[0].due) <= now) return ["learning", 0];
+  if (queue.length) return ["queue", 0];
+  if (learning.length) return ["learning", 0];
+  return null;
+}
+
+function Study({ deckId, onDone, onError }) {
+  const [direction, setDirection] = useState(() => localStorage.getItem("direction") || "de-en");
+  const [queue, setQueue] = useState(null); // review + new cards, in order
+  const [learning, setLearning] = useState([]); // coming back in this session, sorted by due
+  const [current, setCurrent] = useState(null);
+  const [revealed, setRevealed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [reviewed, setReviewed] = useState(0);
+  const shownAt = useRef(Date.now());
+
+  useEffect(() => {
+    api.study(deckId).then((r) => {
+      setQueue(r.items.filter((i) => i.kind !== "learning"));
+      setLearning(r.items.filter((i) => i.kind === "learning"));
+    }).catch((e) => { onError(e.message); onDone(); });
+  }, []);
+
+  // Pick the next card whenever there's no current one.
+  useEffect(() => {
+    if (queue === null || current) return;
+    const next = pickNext(learning, queue);
+    if (!next) return;
+    const [list, i] = next;
+    if (list === "queue") { setCurrent(queue[i]); setQueue(queue.slice(1)); }
+    else { setCurrent(learning[i]); setLearning(learning.slice(1)); }
+    setRevealed(false);
+    shownAt.current = Date.now();
+  }, [queue, learning, current]);
+
+  async function answer(rating) {
+    if (busy || !current) return;
+    setBusy(true);
+    try {
+      const r = await api.review(current.card.id, rating, Date.now() - shownAt.current);
+      if (r.again) setLearning((l) => [...l, r.again].sort((a, b) => new Date(a.due) - new Date(b.due)));
+      setReviewed((n) => n + 1);
+      setCurrent(null);
+    } catch (e) {
+      onError(e.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // Keyboard: space or Enter shows the answer, then 1-4 rate it.
+  useEffect(() => {
+    function onKey(e) {
+      if (e.target.tagName === "SELECT" || e.target.tagName === "INPUT") return;
+      if (!revealed && (e.key === " " || e.key === "Enter")) { e.preventDefault(); setRevealed(true); }
+      else if (revealed) {
+        const r = RATINGS.find((x) => x.key === e.key);
+        if (r) answer(r.value);
+      }
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  if (queue === null) return <p className="muted">Loading...</p>;
+
+  if (!current) {
+    return (
+      <section className="study">
+        <div className="flashcard finished">
+          <span className="big">Fertig! 🎉</span>
+          <span className="muted">
+            {reviewed > 0 ? `You studied ${reviewed} card${reviewed === 1 ? "" : "s"}. ` : ""}
+            Nothing else is due in this deck today.
+          </span>
+        </div>
+        <button onClick={onDone}>Back to the deck</button>
+      </section>
+    );
+  }
+
+  const counts = {
+    new: queue.filter((i) => i.kind === "new").length + (current.kind === "new" ? 1 : 0),
+    learning: learning.length + (current.kind === "learning" ? 1 : 0),
+    review: queue.filter((i) => i.kind === "review").length + (current.kind === "review" ? 1 : 0),
+  };
+  const card = current.card;
+  const german = <Word card={card} big />;
+  const english = <span className="big">{card.back}</span>;
+  const [question, answerSide] = direction === "de-en" ? [german, english] : [english, german];
+
+  return (
+    <section className="study">
+      <div className="row options">
+        <span className="counts">
+          <span className="new" title="New">{counts.new}</span>
+          <span className="learning" title="Learning">{counts.learning}</span>
+          <span className="due" title="To review">{counts.review}</span>
+        </span>
+        <select value={direction} aria-label="Direction"
+          onChange={(e) => { setDirection(e.target.value); localStorage.setItem("direction", e.target.value); }}>
+          <option value="de-en">German → English</option>
+          <option value="en-de">English → German</option>
+        </select>
+      </div>
+
+      <div className={`flashcard ${revealed ? "flipped" : ""}`} onClick={() => setRevealed(true)}>
+        {current.kind === "new" && <span className="tag">new</span>}
+        <div className="side">{question}</div>
+        {revealed && <>
+          <hr />
+          <div className="side">{answerSide}</div>
+          {card.example && <em className="example">{card.example}</em>}
+        </>}
+      </div>
+
+      {revealed ? (
+        <div className="ratings">
+          {RATINGS.map((r) => (
+            <button key={r.value} className={r.cls} disabled={busy} onClick={() => answer(r.value)}>
+              <span className="interval">{current.previews[r.value]}</span>
+              {r.label}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <button className="reveal" onClick={() => setRevealed(true)}>Show answer</button>
+      )}
+      <div className="row footer">
+        <button className="link" onClick={onDone}>Stop</button>
+        <span className="muted hint">Space to show, 1–4 to answer</span>
+      </div>
+    </section>
+  );
+}
+
+// ---------- Browse: flip through every word, no scheduling ----------
 
 function shuffled(list) {
   const a = [...list];
@@ -327,7 +586,7 @@ function shuffled(list) {
   return a;
 }
 
-function Study({ cards, onDone }) {
+function Browse({ cards, onDone }) {
   const [direction, setDirection] = useState("de-en"); // or "en-de"
   const [shuffle, setShuffle] = useState(true);
   const [round, setRound] = useState(0);
@@ -364,7 +623,7 @@ function Study({ cards, onDone }) {
           Shuffle
         </label>
       </div>
-      <p className="muted">Card {i + 1} of {order.length}. Click the card to flip it.</p>
+      <p className="muted">Card {i + 1} of {order.length}. Click the card to flip it. This doesn't change your schedule.</p>
       <div className={`flashcard ${flipped ? "flipped" : ""}`} onClick={() => setFlipped(!flipped)}>
         {showGerman ? german : english}
         {flipped && card.example && <em className="example">{card.example}</em>}
@@ -410,7 +669,7 @@ function Login({ onLogin }) {
 
   return (
     <main className="login">
-      <h1>Flashcards</h1>
+      <h1>Vokabelbuch</h1>
       <h2>{mode === "login" ? "Log in" : "Create an account"}</h2>
       {error && <p className="error">{error}</p>}
       <form onSubmit={submit}>
