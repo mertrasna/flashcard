@@ -9,15 +9,24 @@ docker compose up --build
 ```
 
 Open http://localhost:8000, sign up with any email and password (8+ characters), then
-create a deck, add cards, press **Study** and click a card to flip it.
+pick a level and a chapter, press **Study** and click a card to flip it. To add words
+you need an admin account: see [AUTH.md](AUTH.md) for Google sign-in with
+`ADMIN_EMAIL`, or make yourself admin directly in the local database:
+
+```bash
+docker compose exec db psql -U flashcard flashcard \
+  -c "UPDATE users SET role = 'admin' WHERE email = 'you@example.com'"
+```
+
+Then log out and in again. [CONTENT.md](CONTENT.md) explains words and CSV import.
 Google sign-in needs a few values in `.env` first; see [AUTH.md](AUTH.md).
 
 What just happened:
 
 - `db`: a Postgres 16 container. Its data lives in a Docker volume called `pgdata`,
   so it survives restarts.
-- `app`: built from the `Dockerfile`. On startup it creates the tables if they
-  don't exist yet, then serves the API at `/api/...` and the React page at `/`.
+- `app`: built from the `Dockerfile`. On startup it runs any new database migrations
+  ([MIGRATIONS.md](MIGRATIONS.md)), then serves the API at `/api/...` and the React page at `/`.
 - `depends_on ... service_healthy` makes the app wait until Postgres is ready.
 
 Useful commands:

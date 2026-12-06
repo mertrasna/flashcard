@@ -1,6 +1,7 @@
 # Flashcard app: how this repo fits together
 
-A small flashcard app (decks of cards you flip to study), built as a DevOps
+A German vocabulary flashcard app for a class: words are organised by level
+(A1 to C2) and textbook chapter (8 per level). Built as a DevOps
 portfolio project: Docker, Terraform, Azure Container Apps and a Jenkins pipeline.
 
 Read these in order:
@@ -8,12 +9,18 @@ Read these in order:
 1. [LOCAL.md](LOCAL.md): run the app on your laptop with Docker Compose
 2. [AZURE.md](AZURE.md): create the Azure resources with Terraform and do the first deploy
 3. [JENKINS.md](JENKINS.md): set up Jenkins so every push deploys automatically
+4. [AUTH.md](AUTH.md): logins, Google sign-in and who is admin
+5. [CONTENT.md](CONTENT.md): levels, chapters, word fields and CSV import
+6. [MIGRATIONS.md](MIGRATIONS.md): how database changes are deployed
 
 ## What's where
 
 ```
 backend/            FastAPI app (Python): the /api endpoints and database models
   app/main.py         all API routes, and serves the frontend
+  app/models.py       database tables
+  app/migrations/     Alembic migrations: numbered database changes
+  app/csv_import.py   reads uploaded CSV word lists
   tests/              pytest tests (run inside Docker, and by Jenkins)
 frontend/           React app (Vite): the web page you click around in
 Dockerfile          builds frontend + backend into ONE image

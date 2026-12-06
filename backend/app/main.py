@@ -3,46 +3,28 @@
 All API routes live under /api. Everything else is the React frontend, which
 the Docker image copies into ./static, so one container serves both.
 """
-import logging
-import time
 from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import APIRouter, Depends, FastAPI, HTTPException
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import func, select, text
-from sqlalchemy.exc import OperationalError
+from sqlalchemy import delete, func, select, text
 from sqlalchemy.orm import Session
 
 from . import auth
-from .db import Base, engine, get_session
-from .models import Card, Deck
-from .schemas import CardIn, CardOut, DeckIn, DeckOut
+from .csv_import import CsvError, parse_cards
+from .db import get_session
+from .migrate import upgrade_to_latest
+from .models import Card, Deck, Level, User
+from .schemas import (
+    CardIn, CardOut, ChapterOut, DeckIn, DeckOut, ImportIn, ImportOut, LevelOut,
+)
 from .security import current_user
-
-log = logging.getLogger("flashcard")
-
-
-def create_tables(retries: int = 10, delay: float = 3.0) -> None:
-    """Create tables if they don't exist yet.
-
-    This is our simple "migration". The database may still be starting
-    (docker-compose) or waking up (Azure), so retry for a while first.
-    """
-    for attempt in range(1, retries + 1):
-        try:
-            Base.metadata.create_all(engine)
-            return
-        except OperationalError:
-            if attempt == retries:
-                raise
-            log.warning("Database not ready (attempt %s/%s), retrying...", attempt, retries)
-            time.sleep(delay)
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    create_tables()
+    upgrade_to_latest()  # run any new database migrations first
     yield
 
 
@@ -61,80 +43,133 @@ def health(session: Session = Depends(get_session)):
     return {"status": "ok"}
 
 
-# ---------- Decks ----------
+# ---------- Who may do what ----------
+#
+#   chapter decks:  every logged-in user can read; only admins can change
+#   personal decks: only the owner (and admins) can read or change (Phase 3)
 
-@api.get("/decks", response_model=list[DeckOut])
-def list_decks(session: Session = Depends(get_session)):
-    rows = session.execute(
-        select(Deck, func.count(Card.id))
-        .outerjoin(Card)
-        .group_by(Deck.id)
-        .order_by(Deck.id)
-    ).all()
-    return [DeckOut(id=d.id, name=d.name, card_count=n) for d, n in rows]
+def can_read(user: User, deck: Deck) -> bool:
+    return deck.kind == "chapter" or user.role == "admin" or deck.owner_id == user.id
 
 
-@api.post("/decks", response_model=DeckOut, status_code=201)
-def create_deck(body: DeckIn, session: Session = Depends(get_session)):
-    deck = Deck(name=body.name.strip())
-    session.add(deck)
-    session.commit()
-    return DeckOut(id=deck.id, name=deck.name, card_count=0)
+def can_edit(user: User, deck: Deck) -> bool:
+    if user.role == "admin":
+        return True
+    return deck.kind == "personal" and deck.owner_id == user.id
 
 
-def _get_deck(session: Session, deck_id: int) -> Deck:
+def _get_deck(session: Session, deck_id: int, user: User, edit: bool = False) -> Deck:
     deck = session.get(Deck, deck_id)
-    if deck is None:
+    # Someone else's personal deck answers 404, not 403, so its id doesn't leak.
+    if deck is None or not can_read(user, deck):
         raise HTTPException(status_code=404, detail="Deck not found")
+    if edit and not can_edit(user, deck):
+        raise HTTPException(status_code=403, detail="Only admins can change chapter words")
     return deck
 
 
+def _deck_out(session: Session, deck: Deck, user: User) -> DeckOut:
+    count = session.scalar(select(func.count(Card.id)).where(Card.deck_id == deck.id))
+    return DeckOut(
+        id=deck.id, name=deck.name, kind=deck.kind,
+        level=deck.level.code if deck.level else None, chapter=deck.chapter,
+        card_count=count, can_edit=can_edit(user, deck),
+    )
+
+
+# ---------- Levels and chapters ----------
+
+@api.get("/levels", response_model=list[LevelOut])
+def list_levels(session: Session = Depends(get_session)):
+    """All levels with their 8 chapters and how many words each has."""
+    rows = session.execute(
+        select(Level.code, Deck.id, Deck.chapter, Deck.name, func.count(Card.id))
+        .join(Deck, Deck.level_id == Level.id)
+        .outerjoin(Card, Card.deck_id == Deck.id)
+        .where(Deck.kind == "chapter")
+        .group_by(Level.code, Level.position, Deck.id, Deck.chapter, Deck.name)
+        .order_by(Level.position, Deck.chapter)
+    ).all()
+    levels: dict[str, LevelOut] = {}
+    for code, deck_id, chapter, name, count in rows:
+        level = levels.setdefault(code, LevelOut(code=code, chapters=[]))
+        level.chapters.append(ChapterOut(deck_id=deck_id, chapter=chapter, name=name, card_count=count))
+    return list(levels.values())
+
+
+# ---------- Decks ----------
+
 @api.get("/decks/{deck_id}", response_model=DeckOut)
-def get_deck(deck_id: int, session: Session = Depends(get_session)):
-    deck = _get_deck(session, deck_id)
-    return DeckOut(id=deck.id, name=deck.name, card_count=len(deck.cards))
+def get_deck(deck_id: int, session: Session = Depends(get_session), user: User = Depends(current_user)):
+    return _deck_out(session, _get_deck(session, deck_id, user), user)
 
 
-@api.delete("/decks/{deck_id}", status_code=204)
-def delete_deck(deck_id: int, session: Session = Depends(get_session)):
-    session.delete(_get_deck(session, deck_id))
+@api.put("/decks/{deck_id}", response_model=DeckOut)
+def rename_deck(deck_id: int, body: DeckIn, session: Session = Depends(get_session),
+                user: User = Depends(current_user)):
+    """Give a chapter its textbook title, e.g. "Kapitel 3: Essen und Trinken"."""
+    deck = _get_deck(session, deck_id, user, edit=True)
+    deck.name = body.name.strip()
     session.commit()
+    return _deck_out(session, deck, user)
 
 
 # ---------- Cards ----------
 
 @api.get("/decks/{deck_id}/cards", response_model=list[CardOut])
-def list_cards(deck_id: int, session: Session = Depends(get_session)):
-    return _get_deck(session, deck_id).cards
+def list_cards(deck_id: int, session: Session = Depends(get_session), user: User = Depends(current_user)):
+    return _get_deck(session, deck_id, user).cards
 
 
 @api.post("/decks/{deck_id}/cards", response_model=CardOut, status_code=201)
-def create_card(deck_id: int, body: CardIn, session: Session = Depends(get_session)):
-    _get_deck(session, deck_id)
-    card = Card(deck_id=deck_id, front=body.front.strip(), back=body.back.strip())
+def create_card(deck_id: int, body: CardIn, session: Session = Depends(get_session),
+                user: User = Depends(current_user)):
+    _get_deck(session, deck_id, user, edit=True)
+    card = Card(deck_id=deck_id, **body.model_dump())
     session.add(card)
     session.commit()
     return card
 
 
-def _get_card(session: Session, card_id: int) -> Card:
+@api.post("/decks/{deck_id}/import", response_model=ImportOut)
+def import_cards(deck_id: int, body: ImportIn, session: Session = Depends(get_session),
+                 user: User = Depends(current_user)):
+    """Bulk-add words from CSV text. All rows import, or none do."""
+    _get_deck(session, deck_id, user, edit=True)
+    try:
+        cards = parse_cards(body.csv)
+    except CsvError as e:
+        raise HTTPException(status_code=422, detail=e.errors)
+    replaced = 0
+    if body.replace:
+        replaced = session.execute(delete(Card).where(Card.deck_id == deck_id)).rowcount
+    session.add_all(Card(deck_id=deck_id, **c.model_dump()) for c in cards)
+    session.commit()
+    return ImportOut(imported=len(cards), replaced=replaced)
+
+
+def _get_card(session: Session, card_id: int, user: User) -> Card:
     card = session.get(Card, card_id)
-    if card is None:
+    if card is None or not can_read(user, card.deck):
         raise HTTPException(status_code=404, detail="Card not found")
+    if not can_edit(user, card.deck):
+        raise HTTPException(status_code=403, detail="Only admins can change chapter words")
     return card
 
 
 @api.put("/cards/{card_id}", response_model=CardOut)
-def update_card(card_id: int, body: CardIn, session: Session = Depends(get_session)):
-    card = _get_card(session, card_id)
-    card.front, card.back = body.front.strip(), body.back.strip()
+def update_card(card_id: int, body: CardIn, session: Session = Depends(get_session),
+                user: User = Depends(current_user)):
+    card = _get_card(session, card_id, user)
+    for field, value in body.model_dump().items():
+        setattr(card, field, value)
     session.commit()
     return card
 
 
 @api.delete("/cards/{card_id}", status_code=204)
-def delete_card(card_id: int, session: Session = Depends(get_session)):
-    session.delete(_get_card(session, card_id))
+def delete_card(card_id: int, session: Session = Depends(get_session), user: User = Depends(current_user)):
+    session.delete(_get_card(session, card_id, user))
     session.commit()
 
 

@@ -14,8 +14,8 @@ def login(c, email="a@example.com", password=PASSWORD):
 
 
 def test_api_needs_login(anon):
-    assert anon.get("/api/decks").status_code == 401
-    assert anon.post("/api/decks", json={"name": "x"}).status_code == 401
+    assert anon.get("/api/levels").status_code == 401
+    assert anon.post("/api/decks/1/cards", json={"front": "a", "back": "b"}).status_code == 401
     assert anon.get("/api/auth/me").status_code == 401
     assert anon.get("/api/health").status_code == 200  # health stays public
 
@@ -27,7 +27,7 @@ def test_signup_logs_you_in(anon):
     assert r.json()["role"] == "user"
     assert "password" not in str(r.json())
     assert anon.get("/api/auth/me").json()["email"] == "mixed@example.com"
-    assert anon.get("/api/decks").status_code == 200
+    assert anon.get("/api/levels").status_code == 200
 
 
 def test_cookie_is_httponly(anon):
@@ -62,7 +62,7 @@ def test_signup_validation(anon, body):
 def test_logout_then_login(anon):
     signup(anon)
     assert anon.post("/api/auth/logout").status_code == 204
-    assert anon.get("/api/decks").status_code == 401
+    assert anon.get("/api/levels").status_code == 401
 
     r = login(anon, password="wrong password")
     assert r.status_code == 401
@@ -70,7 +70,7 @@ def test_logout_then_login(anon):
     assert login(anon, email="nobody@example.com").json()["detail"] == "Wrong email or password"
 
     assert login(anon).status_code == 200
-    assert anon.get("/api/decks").status_code == 200
+    assert anon.get("/api/levels").status_code == 200
 
 
 def test_stolen_cookie_dies_on_logout(anon):

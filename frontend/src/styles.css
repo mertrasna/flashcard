@@ -33,3 +33,48 @@ header.row { margin-bottom: 24px; }
 a.google { display: block; text-align: center; padding: 10px 14px; border: 1px solid #ccc; border-radius: 8px;
   background: white; color: #1d1d1f; text-decoration: none; font-size: 15px; }
 a.google:hover { background: #f0f0f0; }
+
+/* Levels and chapters */
+.title { margin-bottom: 16px; }
+.crumbs { display: flex; gap: 8px; align-items: center; margin: -8px 0 16px; color: #6b7280; }
+.crumbs .link { font-size: 15px; }
+.tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.tile { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; background: white; color: #1d1d1f;
+  padding: 18px; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); text-align: left; }
+.tile:hover { box-shadow: 0 4px 14px rgba(37,99,235,0.18); }
+.tile strong { font-size: 28px; color: #2563eb; }
+.tile span { color: #6b7280; font-size: 14px; }
+.tile.chapter .name { color: #1d1d1f; font-size: 15px; }
+
+/* Chapter page */
+button.secondary { background: white; color: #2563eb; border: 1px solid #c7d2fe; }
+.admin-bar { padding: 10px; background: #eef2ff; border-radius: 8px; }
+.cards li { align-items: flex-start; }
+.cards .word { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.cards .actions { display: flex; gap: 8px; align-items: center; }
+.forms { color: #6b7280; font-weight: normal; }
+.g-der { color: #2563eb; }
+.g-die { color: #dc2626; }
+.g-das { color: #16a34a; }
+.filter { width: 100%; margin-bottom: 12px; }
+.card-form, .import { background: white; padding: 12px; border-radius: 8px; margin-bottom: 16px; }
+.card-form .row:last-child, .import .row:last-child { margin-bottom: 0; }
+select { padding: 10px; border: 1px solid #ccc; border-radius: 8px; font-size: 15px; background: white; }
+.check { display: flex; gap: 6px; align-items: center; white-space: nowrap; }
+.check input { flex: none; }
+.import input[type=file] { border: 0; padding: 0; border-radius: 0; }
+.card-form input { min-width: 0; }
+.problems li { background: #fef2f2; color: #b91c1c; padding: 6px 10px; margin-bottom: 4px; }
+.ok { color: #16a34a; }
+code { background: #f3f4f6; padding: 1px 4px; border-radius: 4px; }
+
+/* Study */
+.study .options { justify-content: center; }
+.flashcard { flex-direction: column; gap: 12px; }
+.flashcard .big { font-size: 28px; }
+.flashcard .forms { font-size: 20px; }
+.flashcard .example { font-size: 17px; color: #4b5563; }
+@media (max-width: 560px) {
+  .card-form .row { flex-wrap: wrap; }
+  .card-form input { min-width: 45%; }
+}

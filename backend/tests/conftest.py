@@ -11,18 +11,25 @@ os.environ["GOOGLE_CLIENT_SECRET"] = "test-client-secret"  # fake; Google is nev
 import pytest
 from fastapi.testclient import TestClient
 
-from app.db import Base, engine
+from sqlalchemy import MetaData
+
+from app.db import SessionLocal, engine
 from app.main import app
+from app.models import User
 from app.security import attempts_per_ip, failed_logins_per_email
 
 
 @pytest.fixture()
 def anon():
     """A browser that is not logged in."""
-    Base.metadata.drop_all(engine)
+    # Empty the database completely (including Alembic's version table), so
+    # every test starts from nothing and the migrations run from scratch.
+    everything = MetaData()
+    everything.reflect(engine)
+    everything.drop_all(engine)
     attempts_per_ip.clear()
     failed_logins_per_email.clear()
-    with TestClient(app) as c:  # "with" runs the startup code that creates tables
+    with TestClient(app) as c:  # "with" runs the startup code (migrations)
         yield c
 
 
@@ -31,4 +38,15 @@ def client(anon):
     """A browser logged in as a normal user."""
     r = anon.post("/api/auth/signup", json={"email": "learner@example.com", "password": "correct horse"})
     assert r.status_code == 201
+    return anon
+
+
+@pytest.fixture()
+def admin(anon):
+    """A browser logged in as an admin."""
+    r = anon.post("/api/auth/signup", json={"email": "teacher@example.com", "password": "correct horse"})
+    assert r.status_code == 201
+    with SessionLocal() as db:
+        db.get(User, r.json()["id"]).role = "admin"
+        db.commit()
     return anon

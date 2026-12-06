@@ -21,6 +21,11 @@ async function request(method, path, body) {
     const detail = typeof data.detail === "string" ? data.detail : `${method} ${path} failed: ${res.status}`;
     const err = new Error(detail);
     err.status = res.status;
+    // The CSV import answers with a list of plain-text problems ("Line 3: ...").
+    if (Array.isArray(data.detail) && data.detail.every((d) => typeof d === "string")) {
+      err.message = "The file wasn't imported.";
+      err.problems = data.detail;
+    }
     throw err;
   }
   return res.status === 204 ? null : res.json();
@@ -34,11 +39,13 @@ export const api = {
   login: (email, password) => request("POST", "/auth/login", { email, password }),
   logout: () => request("POST", "/auth/logout"),
 
-  // Decks and cards
-  listDecks: () => request("GET", "/decks"),
-  createDeck: (name) => request("POST", "/decks", { name }),
-  deleteDeck: (id) => request("DELETE", `/decks/${id}`),
+  // Levels, chapters and cards
+  listLevels: () => request("GET", "/levels"),
+  getDeck: (id) => request("GET", `/decks/${id}`),
+  renameDeck: (id, name) => request("PUT", `/decks/${id}`, { name }),
   listCards: (deckId) => request("GET", `/decks/${deckId}/cards`),
-  createCard: (deckId, front, back) => request("POST", `/decks/${deckId}/cards`, { front, back }),
+  createCard: (deckId, card) => request("POST", `/decks/${deckId}/cards`, card),
+  updateCard: (id, card) => request("PUT", `/cards/${id}`, card),
   deleteCard: (id) => request("DELETE", `/cards/${id}`),
+  importCsv: (deckId, csv, replace) => request("POST", `/decks/${deckId}/import`, { csv, replace }),
 };
