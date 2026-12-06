@@ -1,0 +1,27 @@
+# Secrets and local config
+.env
+*.tfvars
+!*.tfvars.example
+backend.hcl
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+tfplan
+
+# Python
+__pycache__/
+.pytest_cache/
+.venv/
+backend/static/
+
+# Node
+node_modules/
+dist/
+
+# OS / editors
+.DS_Store
+.vscode/
+.idea/

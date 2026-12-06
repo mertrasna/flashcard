@@ -1,0 +1,20 @@
+# Runs Jenkins on the VM. cloud-init copies this file to /opt/jenkins and runs:
+#   DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build
+services:
+  jenkins:
+    build: .
+    container_name: jenkins
+    restart: unless-stopped
+    ports:
+      - "8080:8080"                 # Jenkins web UI (firewall allows only your IP)
+    environment:
+      # Keep Java's memory small; the VM has 1 GiB RAM plus swap.
+      JAVA_OPTS: "-Xmx512m"
+    group_add:
+      - "${DOCKER_GID}"             # permission to use the VM's Docker socket
+    volumes:
+      - jenkins_home:/var/jenkins_home              # jobs, plugins, credentials survive restarts
+      - /var/run/docker.sock:/var/run/docker.sock   # "docker build" runs on the VM's Docker
+
+volumes:
+  jenkins_home:

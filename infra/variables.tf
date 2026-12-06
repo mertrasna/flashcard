@@ -1,0 +1,45 @@
+variable "location" {
+  description = "Azure region for everything, e.g. westeurope or northeurope."
+  type        = string
+  default     = "westeurope"
+}
+
+variable "prefix" {
+  description = "Short name used in every resource name."
+  type        = string
+  default     = "flashcard"
+}
+
+variable "my_ip" {
+  description = "Your home public IP (e.g. 203.0.113.7). Only this IP can reach Jenkins and SSH."
+  type        = string
+
+  validation {
+    condition     = can(cidrhost("${var.my_ip}/32", 0))
+    error_message = "my_ip must be a plain IPv4 address like 203.0.113.7."
+  }
+}
+
+variable "ssh_public_key_path" {
+  description = "Path to the SSH public key you'll use to log in to the Jenkins VM."
+  type        = string
+  default     = "~/.ssh/id_ed25519.pub"
+}
+
+variable "jenkins_vm_size" {
+  description = "Standard_B2ats_v2 is in the 12-month free tier. Bigger sizes cost money."
+  type        = string
+  default     = "Standard_B2ats_v2"
+}
+
+variable "postgres_sku" {
+  description = "B_Standard_B1ms with 32 GB is in the 12-month free tier. Bigger sizes cost money."
+  type        = string
+  default     = "B_Standard_B1ms"
+}
+
+variable "initial_image_tag" {
+  description = "Tag of the image you push by hand before the first full apply."
+  type        = string
+  default     = "initial"
+}

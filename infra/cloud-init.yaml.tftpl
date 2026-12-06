@@ -1,0 +1,32 @@
+#cloud-config
+# Runs once, on the Jenkins VM's first boot. Log: /var/log/cloud-init-output.log
+
+package_update: true
+packages:
+  - docker.io
+  - docker-compose-v2
+  - docker-buildx
+  - git
+
+write_files:
+  - path: /opt/jenkins/Dockerfile
+    permissions: "0644"
+    content: |
+      ${indent(6, jenkins_dockerfile)}
+  - path: /opt/jenkins/docker-compose.yml
+    permissions: "0644"
+    content: |
+      ${indent(6, jenkins_compose)}
+
+runcmd:
+  # 1 GiB of RAM is not enough for Jenkins + Docker builds, so add 4 GB of swap
+  # (disk used as overflow memory). Slower, but builds finish.
+  - fallocate -l 4G /swapfile
+  - chmod 600 /swapfile
+  - mkswap /swapfile
+  - swapon /swapfile
+  - echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  - systemctl enable --now docker
+  - usermod -aG docker azureuser
+  # Start Jenkins. DOCKER_GID lets the Jenkins container use the host's Docker.
+  - cd /opt/jenkins && DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build
