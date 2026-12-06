@@ -8,7 +8,9 @@ cp .env.example .env          # then edit .env and set your own local password
 docker compose up --build
 ```
 
-Open http://localhost:8000. Create a deck, add cards, press **Study** and click a card to flip it.
+Open http://localhost:8000, sign up with any email and password (8+ characters), then
+create a deck, add cards, press **Study** and click a card to flip it.
+Google sign-in needs a few values in `.env` first; see [AUTH.md](AUTH.md).
 
 What just happened:
 
@@ -53,7 +55,7 @@ Rebuilding the Docker image for every CSS change is slow. Instead:
 docker compose up db -d                      # just the database
 cd backend && source .venv/bin/activate
 DATABASE_URL="postgresql+psycopg://flashcard:<your .env password>@localhost:5432/flashcard" \
-  uvicorn app.main:app --reload              # backend on :8000
+  COOKIE_SECURE=false uvicorn app.main:app --reload   # backend on :8000
 
 # in another terminal
 cd frontend && npm install && npm run dev    # frontend on :5173, /api is forwarded to :8000

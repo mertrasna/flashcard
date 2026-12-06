@@ -1,5 +1,5 @@
 """Request and response shapes for the API (validated by Pydantic)."""
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, EmailStr, Field
 
 
 class DeckIn(BaseModel):
@@ -24,3 +24,24 @@ class CardOut(BaseModel):
     deck_id: int
     front: str
     back: str
+
+
+# ---------- Auth ----------
+
+class SignupIn(BaseModel):
+    email: EmailStr
+    # 8 is the minimum NIST recommends; the max stops huge inputs from making
+    # hashing slow on purpose.
+    password: str = Field(min_length=8, max_length=128)
+
+
+class LoginIn(BaseModel):
+    email: EmailStr
+    password: str = Field(min_length=1, max_length=128)
+
+
+class UserOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    id: int
+    email: str
+    role: str

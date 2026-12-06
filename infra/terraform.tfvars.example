@@ -3,3 +3,8 @@
 # so the bootstrap folder uses the same one.
 my_ip               = "203.0.113.7" # your home IP, from "what is my ip"
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"
+
+# Login (see docs/AUTH.md)
+admin_email          = "you@gmail.com"
+google_client_id     = "" # 1234-abc.apps.googleusercontent.com
+google_client_secret = "" # from Google Cloud; this file is git-ignored

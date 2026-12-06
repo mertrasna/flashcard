@@ -127,6 +127,11 @@ az containerapp hostname bind -n $APP -g $RG --hostname app.mertrasna.com \
 The free certificate can take up to ~20 minutes. We do this step with `az`, not
 Terraform, because the certificate needs the DNS records to exist first.
 
+## 7b. Logins
+
+Add your admin email and Google OAuth values to `terraform.tfvars` and apply again.
+Step by step in [AUTH.md](AUTH.md).
+
 ## 8. A login for Jenkins (service principal)
 
 Jenkins needs its own Azure login, limited to this one resource group:

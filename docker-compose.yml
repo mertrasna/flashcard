@@ -27,6 +27,11 @@ services:
     build: .
     environment:
       DATABASE_URL: postgresql+psycopg://flashcard:${POSTGRES_PASSWORD}@db:5432/flashcard
+      PUBLIC_URL: http://localhost:8000
+      COOKIE_SECURE: "false"                # http://localhost has no HTTPS
+      ADMIN_EMAIL: ${ADMIN_EMAIL:-}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
     ports:
       - "8000:8000"
     depends_on:

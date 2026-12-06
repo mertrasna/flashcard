@@ -59,6 +59,16 @@ resource "azurerm_container_app" "main" {
     value = local.database_url
   }
 
+  # Only added once you've put the Google secret in terraform.tfvars
+  # (Azure doesn't allow an empty secret).
+  dynamic "secret" {
+    for_each = var.google_client_secret == "" ? [] : [1]
+    content {
+      name  = "google-client-secret"
+      value = var.google_client_secret
+    }
+  }
+
   ingress {
     external_enabled = true # reachable from the internet over HTTPS
     target_port      = 8000
@@ -84,6 +94,27 @@ resource "azurerm_container_app" "main" {
       env {
         name        = "DATABASE_URL"
         secret_name = "database-url"
+      }
+
+      # Login settings (see backend/app/config.py). These aren't secret.
+      env {
+        name  = "PUBLIC_URL"
+        value = var.public_url
+      }
+      env {
+        name  = "ADMIN_EMAIL"
+        value = var.admin_email
+      }
+      env {
+        name  = "GOOGLE_CLIENT_ID"
+        value = var.google_client_id
+      }
+      dynamic "env" {
+        for_each = var.google_client_secret == "" ? [] : [1]
+        content {
+          name        = "GOOGLE_CLIENT_SECRET"
+          secret_name = "google-client-secret"
+        }
       }
     }
   }

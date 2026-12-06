@@ -49,3 +49,30 @@ variable "initial_image_tag" {
   type        = string
   default     = "initial"
 }
+
+# ---------- Login ----------
+
+variable "public_url" {
+  description = "The address people use for the app. Google sends users back to <public_url>/api/auth/google/callback."
+  type        = string
+  default     = "https://app.mertrasna.com"
+}
+
+variable "admin_email" {
+  description = "Your Google account's email. Signing in with Google as this address makes you admin."
+  type        = string
+  default     = ""
+}
+
+variable "google_client_id" {
+  description = "OAuth client ID from Google Cloud (ends in .apps.googleusercontent.com). Empty = Google sign-in off."
+  type        = string
+  default     = ""
+}
+
+variable "google_client_secret" {
+  description = "OAuth client secret from Google Cloud. Put it in terraform.tfvars (git-ignored), never in Git."
+  type        = string
+  default     = ""
+  sensitive   = true # Terraform hides it in plan output
+}

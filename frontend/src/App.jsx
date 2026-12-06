@@ -1,14 +1,38 @@
 import { useEffect, useState } from "react";
-import { api } from "./api.js";
+import { api, setUnauthorizedHandler } from "./api.js";
+
+const LOGIN_ERRORS = {
+  google: "Google sign-in didn't work. Please try again.",
+  unverified: "Your Google account's email isn't verified yet.",
+};
 
 export default function App() {
+  // undefined = still checking, null = logged out, object = logged in
+  const [user, setUser] = useState(undefined);
   const [deck, setDeck] = useState(null);
   const [error, setError] = useState("");
 
+  useEffect(() => {
+    setUnauthorizedHandler(() => setUser(null));
+    api.me().then(setUser).catch(() => setUser(null));
+  }, []);
+
+  async function logout() {
+    await api.logout().catch(() => {});
+    setDeck(null);
+    setError("");
+    setUser(null);
+  }
+
+  if (user === undefined) return <main><p className="muted">Loading...</p></main>;
+  if (user === null) return <Login onLogin={setUser} />;
+
   return (
     <main>
-      <header>
+      <header className="row">
         <h1 onClick={() => setDeck(null)}>Flashcards</h1>
+        <span className="muted">{user.email}{user.role === "admin" && " (admin)"}</span>
+        <button className="link" onClick={logout}>Log out</button>
       </header>
       {error && <p className="error">{error}</p>}
       {deck ? (
@@ -141,5 +165,66 @@ function Study({ cards, onDone }) {
         <button onClick={next}>{i + 1 < cards.length ? "Next" : "Finish"}</button>
       </div>
     </section>
+  );
+}
+
+function Login({ onLogin }) {
+  const [mode, setMode] = useState("login"); // or "signup"
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [googleEnabled, setGoogleEnabled] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(() => {
+    // After a failed Google sign-in the server sends us to /?login_error=...
+    const code = new URLSearchParams(window.location.search).get("login_error");
+    return code ? LOGIN_ERRORS[code] || LOGIN_ERRORS.google : "";
+  });
+
+  useEffect(() => {
+    if (window.location.search) window.history.replaceState(null, "", "/");
+    api.authConfig().then((c) => setGoogleEnabled(c.google_enabled)).catch(() => {});
+  }, []);
+
+  async function submit(e) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    try {
+      const user = mode === "login" ? await api.login(email, password) : await api.signup(email, password);
+      onLogin(user);
+    } catch (err) {
+      setError(err.status === 422 ? "Please enter a valid email and a password of at least 8 characters." : err.message);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="login">
+      <h1>Flashcards</h1>
+      <h2>{mode === "login" ? "Log in" : "Create an account"}</h2>
+      {error && <p className="error">{error}</p>}
+      <form onSubmit={submit}>
+        <input type="email" autoComplete="email" placeholder="Email" required
+          value={email} onChange={(e) => setEmail(e.target.value)} />
+        <input type="password" placeholder="Password (at least 8 characters)" required minLength={mode === "signup" ? 8 : 1}
+          autoComplete={mode === "login" ? "current-password" : "new-password"}
+          value={password} onChange={(e) => setPassword(e.target.value)} />
+        <button disabled={busy}>{mode === "login" ? "Log in" : "Sign up"}</button>
+      </form>
+      {googleEnabled && (
+        <>
+          <p className="muted or">or</p>
+          {/* A normal link, not fetch: the browser has to actually visit Google. */}
+          <a className="google" href="/api/auth/google/login">Continue with Google</a>
+        </>
+      )}
+      <p className="muted">
+        {mode === "login" ? "No account yet? " : "Already have an account? "}
+        <button className="link" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>
+          {mode === "login" ? "Sign up" : "Log in"}
+        </button>
+      </p>
+    </main>
   );
 }

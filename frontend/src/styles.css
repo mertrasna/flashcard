@@ -21,3 +21,15 @@ li { display: flex; gap: 12px; align-items: center; background: white; padding: 
   cursor: pointer; margin-bottom: 16px; user-select: none; }
 .flashcard.flipped { background: #eef2ff; }
 .study .row { justify-content: space-between; }
+header.row h1 { flex: 1; margin: 0; }
+header.row { margin-bottom: 24px; }
+
+/* Login screen */
+.login { max-width: 380px; }
+.login h1 { margin-bottom: 8px; }
+.login h2 { margin-bottom: 16px; }
+.login form { display: flex; flex-direction: column; gap: 10px; }
+.login .or { text-align: center; margin: 16px 0; }
+a.google { display: block; text-align: center; padding: 10px 14px; border: 1px solid #ccc; border-radius: 8px;
+  background: white; color: #1d1d1f; text-decoration: none; font-size: 15px; }
+a.google:hover { background: #f0f0f0; }
