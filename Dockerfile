@@ -34,6 +34,9 @@ RUN pytest -q
 
 FROM base AS runtime
 COPY --from=frontend /frontend/dist ./static
+# Make the code readable by the non-root user below, whatever the file
+# permissions were on the machine that built the image.
+RUN chmod -R a+rX /app
 # Don't run as root inside the container.
 RUN useradd --create-home --uid 10001 appuser
 USER appuser

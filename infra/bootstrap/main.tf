@@ -8,7 +8,7 @@
 #
 #   cd infra/bootstrap
 #   terraform init
-#   terraform apply -var="location=westeurope"
+#   terraform apply
 #   terraform output -raw backend_config > ../backend.hcl
 # ---------------------------------------------------------------------------
 
@@ -25,9 +25,10 @@ provider "azurerm" {
   # The subscription comes from `az login` / the ARM_SUBSCRIPTION_ID variable.
 }
 
+# Set the region once for both folders with:  export TF_VAR_location=swedencentral
 variable "location" {
   type    = string
-  default = "westeurope"
+  default = "swedencentral"
 }
 
 resource "random_string" "suffix" {

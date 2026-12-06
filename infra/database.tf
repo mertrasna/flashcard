@@ -8,10 +8,19 @@ resource "random_password" "db" {
   special = false # avoids characters that would need escaping in the connection URL
 }
 
+# The database can live in a different region from the app when the main
+# region runs out of free-size capacity. The app still reaches it over the
+# Azure network; requests just take a few milliseconds longer.
+locals {
+  postgres_location = var.postgres_location != "" ? var.postgres_location : var.location
+}
+
 resource "azurerm_postgresql_flexible_server" "main" {
-  name                = "psql-${local.unique}"
+  # The region is part of the name: Azure keeps a server's name tied to its
+  # region, so moving regions needs a new name.
+  name                = "psql-${local.unique}-${local.postgres_location}"
   resource_group_name = azurerm_resource_group.main.name
-  location            = azurerm_resource_group.main.location
+  location            = local.postgres_location
 
   version    = "16"
   sku_name   = var.postgres_sku

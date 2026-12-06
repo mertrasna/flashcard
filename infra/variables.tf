@@ -1,7 +1,7 @@
 variable "location" {
-  description = "Azure region for everything, e.g. westeurope or northeurope."
+  description = "Azure region for everything. Override once for both folders with: export TF_VAR_location=<region>"
   type        = string
-  default     = "westeurope"
+  default     = "swedencentral"
 }
 
 variable "prefix" {
@@ -30,6 +30,12 @@ variable "jenkins_vm_size" {
   description = "Standard_B2ats_v2 is in the 12-month free tier. Bigger sizes cost money."
   type        = string
   default     = "Standard_B2ats_v2"
+}
+
+variable "postgres_location" {
+  description = "Region for the database only. Empty = same as location. Use this when the main region has no capacity for the free B1MS size: export TF_VAR_postgres_location=<region>"
+  type        = string
+  default     = ""
 }
 
 variable "postgres_sku" {

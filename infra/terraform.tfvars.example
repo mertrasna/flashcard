@@ -1,4 +1,5 @@
 # Copy to terraform.tfvars (git-ignored) and fill in.
-location            = "westeurope"
+# Region: set with `export TF_VAR_location=...` (default swedencentral), not here,
+# so the bootstrap folder uses the same one.
 my_ip               = "203.0.113.7" # your home IP, from "what is my ip"
 ssh_public_key_path = "~/.ssh/id_ed25519.pub"

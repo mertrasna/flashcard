@@ -15,7 +15,8 @@ export ARM_SUBSCRIPTION_ID=$(az account show --query id -o tsv)   # Terraform re
 
 # Let your subscription use these Azure services (takes a minute or two)
 for ns in Microsoft.App Microsoft.OperationalInsights Microsoft.DBforPostgreSQL \
-          Microsoft.ContainerRegistry Microsoft.Compute Microsoft.Network Microsoft.Storage; do
+          Microsoft.ContainerRegistry Microsoft.Compute Microsoft.Network Microsoft.Storage \
+          Microsoft.ManagedIdentity; do
   az provider register --namespace $ns
 done
 
@@ -24,6 +25,15 @@ ssh-keygen -t ed25519
 ```
 
 `ARM_SUBSCRIPTION_ID` only lasts for this terminal window. Set it again in a new one.
+
+**Region.** Everything defaults to `swedencentral`. Some popular regions (West Europe,
+for example) refuse new free accounts with "The selected region is currently not
+accepting new customers". To use a different region, set it once and both Terraform
+folders pick it up:
+
+```bash
+export TF_VAR_location=swedencentral   # or another region that accepts you
+```
 
 ## 2. Storage for Terraform's state (once)
 
@@ -87,8 +97,13 @@ terraform output app_url
 Open that URL. The first load can take ~10 seconds while the app wakes up from zero.
 Hour 4 milestone done: the app works on Azure.
 
-If Azure says the Postgres size is not available in your region ("location is
-restricted"), change `location` to another region such as `northeurope` and apply again.
+If Azure says a size or service is not available in your region ("location is
+restricted" or "not accepting new customers"), pick another region with
+`export TF_VAR_location=...` and apply again.
+
+If only the database fails with "We do not have sufficient capacity for the requested
+compute size", keep the app where it is and move just the database:
+`export TF_VAR_postgres_location=northeurope` (or another nearby region), then apply again.
 
 ## 7. Custom domain: app.mertrasna.com
 

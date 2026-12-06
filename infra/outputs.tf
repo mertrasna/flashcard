@@ -27,6 +27,9 @@ output "dns_cname_target" {
 output "dns_txt_verification" {
   description = "Namecheap TXT record: host 'asuid.app', value = this."
   value       = azurerm_container_app.main.custom_domain_verification_id
+  # Azure marks this as sensitive. It isn't really secret (it ends up in public
+  # DNS), but Terraform needs us to confirm. `terraform output -raw` still shows it.
+  sensitive = true
 }
 
 output "jenkins_url" {
