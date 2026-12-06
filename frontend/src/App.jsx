@@ -19,6 +19,48 @@ function go(path) {
   window.location.hash = path ? `/${path}` : "";
 }
 
+// The little open book with an ochre bookmark ribbon.
+function Logo() {
+  return (
+    <svg className="logo" viewBox="0 0 40 40" aria-hidden="true">
+      <path d="M20 11c-4-3-10-3.5-15-2v22c5-1.5 11-1 15 2z" fill="var(--sheet)" stroke="var(--ink)" strokeWidth="2.2" strokeLinejoin="round" />
+      <path d="M20 11c4-3 10-3.5 15-2v22c-5-1.5-11-1-15 2z" fill="var(--sheet)" stroke="var(--ink)" strokeWidth="2.2" strokeLinejoin="round" />
+      <path d="M9 15.5c2.6-.6 5.2-.3 7.5.8M9 20.5c2.6-.6 5.2-.3 7.5.8" stroke="var(--line)" strokeWidth="1.6" strokeLinecap="round" fill="none" />
+      <path d="M25.5 7.5v13l2.75-2.2 2.75 2.2v-13.6c-1.9-.1-3.8.1-5.5.6z" fill="var(--accent)" />
+    </svg>
+  );
+}
+
+function Brand({ onClick }) {
+  const inner = <><Logo /><span className="wordmark">Vokabel<em>buch</em></span></>;
+  return onClick
+    ? <button className="brand" onClick={onClick} aria-label="Vokabelbuch, home">{inner}</button>
+    : <h1 className="brand">{inner}</h1>;
+}
+
+// A dashed "nothing here yet" box with a small drawing.
+function Empty({ title, children }) {
+  return (
+    <div className="empty">
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <rect x="9" y="12" width="30" height="22" rx="3" fill="var(--sheet)" stroke="var(--ink-soft)" strokeWidth="2" transform="rotate(-6 24 23)" />
+        <rect x="11" y="15" width="30" height="22" rx="3" fill="var(--sheet)" stroke="var(--ink)" strokeWidth="2" />
+        <path d="M11 21h30" stroke="var(--margin)" strokeWidth="2" />
+        <path d="M17 27h14M17 31h9" stroke="var(--line)" strokeWidth="2" strokeLinecap="round" />
+      </svg>
+      <p><strong>{title}</strong>{children}</p>
+    </div>
+  );
+}
+
+function greeting() {
+  const h = new Date().getHours();
+  if (h < 5) return "Gute Nacht";
+  if (h < 11) return "Guten Morgen";
+  if (h < 18) return "Guten Tag";
+  return "Guten Abend";
+}
+
 export default function App() {
   // undefined = still checking, null = logged out, object = logged in
   const [user, setUser] = useState(undefined);
@@ -49,7 +91,7 @@ export default function App() {
     setUser(null);
   }
 
-  if (user === undefined) return <main><p className="muted">Loading...</p></main>;
+  if (user === undefined) return <main><p className="loading">Loading...</p></main>;
   if (user === null) return <Login onLogin={setUser} />;
 
   const level = levels?.find((l) => l.code === place.level);
@@ -57,7 +99,7 @@ export default function App() {
   const mine = myDecks?.find((d) => d.id === place.mine);
 
   let content, crumbs = null;
-  if (!levels || !myDecks) content = <p className="muted">Loading...</p>;
+  if (!levels || !myDecks) content = <p className="loading">Loading...</p>;
   else if (chapter) {
     content = <DeckView key={chapter.deck_id} deckId={chapter.deck_id} prefix={level.code} onChanged={loadAll} onError={setError} />;
     crumbs = <><button className="link" onClick={() => go(level.code)}>{level.code}</button><span>/</span><span>Kapitel {chapter.chapter}</span></>;
@@ -72,7 +114,7 @@ export default function App() {
   return (
     <main>
       <header className="row">
-        <h1 onClick={() => go(null)}>Vokabelbuch</h1>
+        <Brand onClick={() => go(null)} />
         <span className="muted email">{user.email}{user.role === "admin" && " (admin)"}</span>
         <button className="link" onClick={logout}>Log out</button>
       </header>
@@ -129,15 +171,27 @@ function Home({ levels, myDecks, onChanged, onError }) {
     }
   }
 
+  const chapters = levels.flatMap((l) => l.chapters);
+  const toStudy = sum(chapters, "due") + sum(chapters, "new") + sum(myDecks, "due") + sum(myDecks, "new");
+
   return (
     <>
+      <section className="hello">
+        <h2>{greeting()}!</h2>
+        <p>
+          {toStudy > 0
+            ? <>You have <strong>{toStudy} word{toStudy === 1 ? "" : "s"}</strong> to study today.</>
+            : "Nothing due right now. Schön! Pick a chapter to learn new words."}
+        </p>
+      </section>
+
       <section>
         <h2 className="title">Choose your level</h2>
         <div className="tiles">
           {levels.map((l) => {
             const words = sum(l.chapters, "card_count");
             return (
-              <button key={l.code} className="tile" onClick={() => go(l.code)}>
+              <button key={l.code} className={`tile lvl-${l.code}`} onClick={() => go(l.code)}>
                 <strong>{l.code}</strong>
                 <span>{words} words</span>
                 <DueBadge due={sum(l.chapters, "due")} new={sum(l.chapters, "new")} total={words} />
@@ -153,7 +207,9 @@ function Home({ levels, myDecks, onChanged, onError }) {
           <button className="secondary" onClick={newDeck}>+ New deck</button>
         </div>
         {myDecks.length === 0 ? (
-          <p className="muted">Your own words, private to you. Make a deck for words from a film, a song or work.</p>
+          <Empty title="Your own notebook">
+            Words only you can see. Make a deck for words from a film, a song or work.
+          </Empty>
         ) : (
           <div className="tiles">
             {myDecks.map((d) => (
@@ -177,7 +233,7 @@ function ChapterList({ level }) {
       <h2 className="title">{level.code}: choose a chapter</h2>
       <div className="tiles">
         {level.chapters.map((c) => (
-          <button key={c.deck_id} className="tile chapter" onClick={() => go(`${level.code}/${c.chapter}`)}>
+          <button key={c.deck_id} className={`tile chapter lvl-${level.code}`} onClick={() => go(`${level.code}/${c.chapter}`)}>
             <strong>{c.chapter}</strong>
             <span className="name">{c.name}</span>
             <span>{c.card_count} words</span>
@@ -245,7 +301,7 @@ function DeckView({ deckId, prefix, onChanged, onError, onDeleted }) {
     }
   }
 
-  if (!deck) return <p className="muted">Loading...</p>;
+  if (!deck) return <p className="loading">Loading...</p>;
   const done = () => { setMode(null); reload(); };
   if (mode === "study") return <Study deckId={deckId} onDone={done} onError={onError} />;
   if (mode === "browse") return <Browse cards={cards} onDone={done} />;
@@ -283,7 +339,9 @@ function DeckView({ deckId, prefix, onChanged, onError, onDeleted }) {
       {editing === "new" && <CardForm initial={EMPTY} onSave={save} onCancel={() => setEditing(null)} submitLabel="Add word" />}
 
       {cards.length === 0 && (
-        <p className="muted">No words in this {personal ? "deck" : "chapter"} yet.{deck.can_edit && " Add some above or import a CSV file."}</p>
+        <Empty title="No words yet">
+          {deck.can_edit ? "Add some above or import a CSV file." : `This ${personal ? "deck" : "chapter"} is still empty.`}
+        </Empty>
       )}
       {cards.length > 8 && (
         <input className="filter" placeholder={`Search this ${personal ? "deck" : "chapter"}`} value={filter} onChange={(e) => setFilter(e.target.value)} />
@@ -503,17 +561,25 @@ function Study({ deckId, onDone, onError }) {
     return () => window.removeEventListener("keydown", onKey);
   });
 
-  if (queue === null) return <p className="muted">Loading...</p>;
+  if (queue === null) return <p className="loading">Loading...</p>;
 
   if (!current) {
     return (
       <section className="study">
-        <div className="flashcard finished">
-          <span className="big">Fertig! 🎉</span>
-          <span className="muted">
-            {reviewed > 0 ? `You studied ${reviewed} card${reviewed === 1 ? "" : "s"}. ` : ""}
-            Nothing else is due in this deck today.
-          </span>
+        <div className="card-stage">
+          <div className="flashcard finished static">
+            <div className="face">
+              <svg viewBox="0 0 64 64" aria-hidden="true">
+                <circle cx="32" cy="32" r="26" fill="var(--accent-soft)" />
+                <path d="M21 33l8 8 15-17" fill="none" stroke="var(--good)" strokeWidth="5" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+              <span className="big">Fertig!</span>
+              <span className="muted">
+                {reviewed > 0 ? `You studied ${reviewed} card${reviewed === 1 ? "" : "s"}. Gut gemacht. ` : ""}
+                Nothing else is due in this deck today.
+              </span>
+            </div>
+          </div>
         </div>
         <button onClick={onDone}>Back to the deck</button>
       </section>
@@ -545,14 +611,22 @@ function Study({ deckId, onDone, onError }) {
         </select>
       </div>
 
-      <div className={`flashcard ${revealed ? "flipped" : ""}`} onClick={() => setRevealed(true)}>
-        {current.kind === "new" && <span className="tag">new</span>}
-        <div className="side">{question}</div>
-        {revealed && <>
-          <hr />
-          <div className="side">{answerSide}</div>
-          {card.example && <em className="example">{card.example}</em>}
-        </>}
+      {/* A new key for every card, so each one is dealt in fresh, face up. */}
+      <div className="card-stage" key={reviewed}>
+        <div className={`flashcard ${revealed ? "flipped" : ""}`} onClick={() => setRevealed(true)}>
+          <div className="face front" aria-hidden={revealed}>
+            {current.kind === "new" && <span className="tag">new</span>}
+            <div className="side">{question}</div>
+          </div>
+          <div className="face back" aria-hidden={!revealed} aria-live="polite">
+            {revealed && <>
+              <div className="side asked">{question}</div>
+              <hr />
+              <div className="side">{answerSide}</div>
+              {card.example && <em className="example">{card.example}</em>}
+            </>}
+          </div>
+        </div>
       </div>
 
       {revealed ? (
@@ -569,7 +643,7 @@ function Study({ deckId, onDone, onError }) {
       )}
       <div className="row footer">
         <button className="link" onClick={onDone}>Stop</button>
-        <span className="muted hint">Space to show, 1–4 to answer</span>
+        <span className="muted hint"><kbd>Space</kbd> to show, <kbd>1</kbd>–<kbd>4</kbd> to answer</span>
       </div>
     </section>
   );
@@ -609,10 +683,10 @@ function Browse({ cards, onDone }) {
 
   const german = <div className="side"><Word card={card} big /></div>;
   const english = <div className="side"><span className="big">{card.back}</span></div>;
-  const showGerman = (direction === "de-en") !== flipped;
+  const [front, back] = direction === "de-en" ? [german, english] : [english, german];
 
   return (
-    <section className="study">
+    <section className="study browse">
       <div className="row options">
         <select value={direction} onChange={(e) => restart(() => setDirection(e.target.value))} aria-label="Direction">
           <option value="de-en">German → English</option>
@@ -623,10 +697,19 @@ function Browse({ cards, onDone }) {
           Shuffle
         </label>
       </div>
-      <p className="muted">Card {i + 1} of {order.length}. Click the card to flip it. This doesn't change your schedule.</p>
-      <div className={`flashcard ${flipped ? "flipped" : ""}`} onClick={() => setFlipped(!flipped)}>
-        {showGerman ? german : english}
-        {flipped && card.example && <em className="example">{card.example}</em>}
+      <p className="muted">Tap the card to flip it. Browsing doesn't change your schedule.</p>
+      <div className="card-stage" key={`${round}-${i}`}>
+        <div className={`flashcard ${flipped ? "flipped" : ""}`} onClick={() => setFlipped(!flipped)}>
+          <div className="face front" aria-hidden={flipped}>
+            <span className="corner">{i + 1} / {order.length}</span>
+            {front}
+          </div>
+          <div className="face back" aria-hidden={!flipped}>
+            <span className="corner">{i + 1} / {order.length}</span>
+            {back}
+            {card.example && <em className="example">{card.example}</em>}
+          </div>
+        </div>
       </div>
       <div className="row">
         <button className="link" onClick={onDone}>Stop</button>
@@ -669,30 +752,33 @@ function Login({ onLogin }) {
 
   return (
     <main className="login">
-      <h1>Vokabelbuch</h1>
-      <h2>{mode === "login" ? "Log in" : "Create an account"}</h2>
-      {error && <p className="error">{error}</p>}
-      <form onSubmit={submit}>
-        <input type="email" autoComplete="email" placeholder="Email" required
-          value={email} onChange={(e) => setEmail(e.target.value)} />
-        <input type="password" placeholder="Password (at least 8 characters)" required minLength={mode === "signup" ? 8 : 1}
-          autoComplete={mode === "login" ? "current-password" : "new-password"}
-          value={password} onChange={(e) => setPassword(e.target.value)} />
-        <button disabled={busy}>{mode === "login" ? "Log in" : "Sign up"}</button>
-      </form>
-      {googleEnabled && (
-        <>
-          <p className="muted or">or</p>
-          {/* A normal link, not fetch: the browser has to actually visit Google. */}
-          <a className="google" href="/api/auth/google/login">Continue with Google</a>
-        </>
-      )}
-      <p className="muted">
-        {mode === "login" ? "No account yet? " : "Already have an account? "}
-        <button className="link" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>
-          {mode === "login" ? "Sign up" : "Log in"}
-        </button>
-      </p>
+      <div className="sheet">
+        <Brand />
+        <p className="tagline">Deutsch lernen, ein Wort nach dem anderen.</p>
+        <h2>{mode === "login" ? "Log in" : "Create an account"}</h2>
+        {error && <p className="error">{error}</p>}
+        <form onSubmit={submit}>
+          <input type="email" autoComplete="email" placeholder="Email" required
+            value={email} onChange={(e) => setEmail(e.target.value)} />
+          <input type="password" placeholder="Password (at least 8 characters)" required minLength={mode === "signup" ? 8 : 1}
+            autoComplete={mode === "login" ? "current-password" : "new-password"}
+            value={password} onChange={(e) => setPassword(e.target.value)} />
+          <button disabled={busy}>{mode === "login" ? "Log in" : "Sign up"}</button>
+        </form>
+        {googleEnabled && (
+          <>
+            <p className="muted or">or</p>
+            {/* A normal link, not fetch: the browser has to actually visit Google. */}
+            <a className="google" href="/api/auth/google/login">Continue with Google</a>
+          </>
+        )}
+        <p className="muted switch">
+          {mode === "login" ? "No account yet? " : "Already have an account? "}
+          <button className="link" onClick={() => { setMode(mode === "login" ? "signup" : "login"); setError(""); }}>
+            {mode === "login" ? "Sign up" : "Log in"}
+          </button>
+        </p>
+      </div>
     </main>
   );
 }
