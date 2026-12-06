@@ -29,4 +29,6 @@ runcmd:
   - systemctl enable --now docker
   - usermod -aG docker azureuser
   # Start Jenkins. DOCKER_GID lets the Jenkins container use the host's Docker.
-  - cd /opt/jenkins && DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build
+  # Quoted on purpose: without quotes, YAML reads the ": " in "cut -d: -f3" as a
+  # key/value pair, and cloud-init rejects the whole runcmd list.
+  - 'cd /opt/jenkins && DOCKER_GID=$(getent group docker | cut -d: -f3) docker compose up -d --build'

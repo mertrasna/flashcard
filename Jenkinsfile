@@ -14,7 +14,7 @@ pipeline {
     agent any
 
     environment {
-        ACR_NAME       = 'CHANGE_ME'          // e.g. acrflashcardab12c
+        ACR_NAME       = 'acrflashcardochgj'
         RESOURCE_GROUP = 'rg-flashcard'
         CONTAINER_APP  = 'ca-flashcard'
         IMAGE_NAME     = 'flashcard'
