@@ -3,8 +3,18 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#f8f3e9" media="(prefers-color-scheme: light)" />
-    <meta name="theme-color" content="#1a1c23" media="(prefers-color-scheme: dark)" />
+    <meta name="theme-color" content="#f8f3e9" />
+    <script>
+      // Light or dark: your choice from the toggle, else your device setting.
+      // Runs before the page is drawn so it doesn't flash the wrong colours.
+      (function () {
+        var saved = null;
+        try { saved = localStorage.getItem("theme"); } catch (e) {}
+        var dark = saved ? saved === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+        document.documentElement.dataset.theme = dark ? "dark" : "light";
+        document.querySelector('meta[name="theme-color"]').content = dark ? "#1a1c23" : "#f8f3e9";
+      })();
+    </script>
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <title>Vokabelbuch</title>
   </head>

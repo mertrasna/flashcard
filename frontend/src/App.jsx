@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api.js";
+import { useTheme } from "./theme.js";
 import Legal, { LEGAL_PATHS, LegalLinks } from "./Legal.jsx";
 import { FUN_FACTS, factOfTheDay } from "./funFacts.js";
 
@@ -38,6 +39,27 @@ function Brand({ onClick }) {
   return onClick
     ? <button className="brand" onClick={onClick} aria-label="Vokabelbuch, home">{inner}</button>
     : <h1 className="brand">{inner}</h1>;
+}
+
+// Sun / moon button that switches between light and dark mode.
+function ThemeToggle() {
+  const [theme, toggle] = useTheme();
+  const dark = theme === "dark";
+  return (
+    <button className="theme-toggle" onClick={toggle} title={dark ? "Light mode" : "Dark mode"}
+      aria-label={dark ? "Switch to light mode" : "Switch to dark mode"}>
+      {dark ? (
+        <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+          <circle cx="12" cy="12" r="4.5" fill="var(--accent)" stroke="var(--accent)" />
+          <path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </svg>
+      ) : (
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" fill="currentColor" />
+        </svg>
+      )}
+    </button>
+  );
 }
 
 // A dashed "nothing here yet" box with a small drawing.
@@ -128,6 +150,7 @@ function Notebook() {
         <Brand onClick={() => go(null)} />
         <span className="muted email">{user.email}{user.role === "admin" && " (admin)"}</span>
         <button className="link" onClick={logout}>Log out</button>
+        <ThemeToggle />
       </header>
       {crumbs && (
         <nav className="crumbs">
@@ -783,6 +806,7 @@ function Login({ onLogin }) {
 
   return (
     <main className="login">
+      <ThemeToggle />
       <div className="sheet">
         <Brand />
         <p className="tagline">Deutsch lernen, ein Wort nach dem anderen.</p>
