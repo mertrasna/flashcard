@@ -3,6 +3,7 @@
 All API routes live under /api. Everything else is the React frontend, which
 the Docker image copies into ./static, so one container serves both.
 """
+import mimetypes
 from contextlib import asynccontextmanager
 from pathlib import Path
 
@@ -363,12 +364,32 @@ STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
 SPA_PAGES = ("/privacy", "/terms")
 
 
+# Installable app (PWA) files. Python doesn't know .webmanifest everywhere, and
+# browsers want the right type. sw.js and the manifest are served with
+# "no-cache" so phones pick up a new version on the next visit after a deploy.
+mimetypes.add_type("application/manifest+json", ".webmanifest")
+PWA_FILES = {
+    "/sw.js": ("sw.js", "text/javascript"),
+    "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json"),
+}
+
+
 def _spa_index():
     return FileResponse(STATIC_DIR / "index.html")
+
+
+def _pwa_file(name: str, media_type: str):
+    def serve():
+        return FileResponse(
+            STATIC_DIR / name, media_type=media_type, headers={"Cache-Control": "no-cache"}
+        )
+    return serve
 
 
 if STATIC_DIR.is_dir():
     for _page in SPA_PAGES:
         app.add_api_route(_page, _spa_index, methods=["GET"], include_in_schema=False)
+    for _path, (_name, _type) in PWA_FILES.items():
+        app.add_api_route(_path, _pwa_file(_name, _type), methods=["GET"], include_in_schema=False)
     # html=True serves index.html for "/", so the React app loads at the root URL.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")
