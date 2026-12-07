@@ -11,11 +11,13 @@ const LOGIN_ERRORS = {
 
 // Where you are is kept in the address bar, so refresh keeps your place, Back
 // works, and you can send a classmate a link:
-//   /#/A1/3   level A1, chapter 3
-//   /#/my/12  your personal deck 12
+//   /#/A1/3        level A1, chapter 3
+//   /#/A1/top-100  level A1, built-in deck "Top 100"
+//   /#/my/12       your personal deck 12
 function readHash() {
   const [, a, b] = window.location.hash.split("/");
   if (a === "my") return { mine: b ? Number(b) : null };
+  if (b && !/^\d+$/.test(b)) return { level: a || null, slug: decodeURIComponent(b) };
   return { level: a || null, chapter: b ? Number(b) : null };
 }
 function go(path) {
@@ -129,6 +131,7 @@ function Notebook() {
 
   const level = levels?.find((l) => l.code === place.level);
   const chapter = level?.chapters.find((c) => c.chapter === place.chapter);
+  const general = level?.decks.find((d) => d.slug === place.slug);
   const mine = myDecks?.find((d) => d.id === place.mine);
 
   let content, crumbs = null;
@@ -136,6 +139,9 @@ function Notebook() {
   else if (chapter) {
     content = <DeckView key={chapter.deck_id} deckId={chapter.deck_id} prefix={level.code} onChanged={loadAll} onError={setError} />;
     crumbs = <><button className="link" onClick={() => go(level.code)}>{level.code}</button><span>/</span><span>Kapitel {chapter.chapter}</span></>;
+  } else if (general) {
+    content = <DeckView key={general.deck_id} deckId={general.deck_id} prefix={level.code} onChanged={loadAll} onError={setError} />;
+    crumbs = <><button className="link" onClick={() => go(level.code)}>{level.code}</button><span>/</span><span>{general.name}</span></>;
   } else if (level) {
     content = <ChapterList level={level} />;
     crumbs = <span>{level.code}</span>;
@@ -209,6 +215,8 @@ function FunFact() {
 }
 
 const sum = (list, key) => list.reduce((n, x) => n + x[key], 0);
+// Everything a level holds: the textbook chapters and the built-in decks.
+const levelDecks = (l) => [...l.chapters, ...l.decks];
 
 function Home({ levels, myDecks, onChanged, onError }) {
   async function newDeck() {
@@ -223,7 +231,7 @@ function Home({ levels, myDecks, onChanged, onError }) {
     }
   }
 
-  const chapters = levels.flatMap((l) => l.chapters);
+  const chapters = levels.flatMap(levelDecks);
   const toStudy = sum(chapters, "due") + sum(chapters, "new") + sum(myDecks, "due") + sum(myDecks, "new");
 
   return (
@@ -243,12 +251,13 @@ function Home({ levels, myDecks, onChanged, onError }) {
         <h2 className="title">Choose your level</h2>
         <div className="tiles">
           {levels.map((l) => {
-            const words = sum(l.chapters, "card_count");
+            const decks = levelDecks(l);
+            const words = sum(decks, "card_count");
             return (
               <button key={l.code} className={`tile lvl-${l.code}`} onClick={() => go(l.code)}>
                 <strong>{l.code}</strong>
                 <span>{words} words</span>
-                <DueBadge due={sum(l.chapters, "due")} new={sum(l.chapters, "new")} total={words} />
+                <DueBadge due={sum(decks, "due")} new={sum(decks, "new")} total={words} />
               </button>
             );
           })}
@@ -282,25 +291,36 @@ function Home({ levels, myDecks, onChanged, onError }) {
 }
 
 function ChapterList({ level }) {
+  const tile = (key, path, d, number) => (
+    <button key={key} className={`tile chapter lvl-${level.code}`} onClick={() => go(`${level.code}/${path}`)}>
+      {number && <strong>{number}</strong>}
+      <span className="name">{d.name}</span>
+      <span>{d.card_count} words</span>
+      <DueBadge due={d.due} new={d.new} total={d.card_count} />
+      <Progress learned={d.learned} total={d.card_count} />
+    </button>
+  );
   return (
-    <section>
-      <h2 className="title">{level.code}: choose a chapter</h2>
-      <div className="tiles">
-        {level.chapters.map((c) => (
-          <button key={c.deck_id} className={`tile chapter lvl-${level.code}`} onClick={() => go(`${level.code}/${c.chapter}`)}>
-            <strong>{c.chapter}</strong>
-            <span className="name">{c.name}</span>
-            <span>{c.card_count} words</span>
-            <DueBadge due={c.due} new={c.new} total={c.card_count} />
-            <Progress learned={c.learned} total={c.card_count} />
-          </button>
-        ))}
-      </div>
-    </section>
+    <>
+      {level.decks.length > 0 && (
+        <section>
+          <h2 className="title">{level.code}: decks for everyone</h2>
+          <div className="tiles">
+            {level.decks.map((d) => tile(d.deck_id, encodeURIComponent(d.slug), d))}
+          </div>
+        </section>
+      )}
+      <section>
+        <h2 className="title">{level.code}: {level.decks.length > 0 ? "book chapters" : "choose a chapter"}</h2>
+        <div className="tiles">
+          {level.chapters.map((c) => tile(c.deck_id, c.chapter, c, c.chapter))}
+        </div>
+      </section>
+    </>
   );
 }
 
-// ---------- One deck (chapter or personal): study, browse, and edit ----------
+// ---------- One deck (chapter, built-in or personal): study, browse, and edit ----------
 
 const EMPTY = { front: "", back: "", gender: "", plural: "", praeteritum: "", partizip2: "", example: "" };
 
@@ -394,11 +414,11 @@ function DeckView({ deckId, prefix, onChanged, onError, onDeleted }) {
 
       {cards.length === 0 && (
         <Empty title="No words yet">
-          {deck.can_edit ? "Add some above or import a CSV file." : `This ${personal ? "deck" : "chapter"} is still empty.`}
+          {deck.can_edit ? "Add some above or import a CSV file." : `This ${deck.kind === "chapter" ? "chapter" : "deck"} is still empty.`}
         </Empty>
       )}
       {cards.length > 8 && (
-        <input className="filter" placeholder={`Search this ${personal ? "deck" : "chapter"}`} value={filter} onChange={(e) => setFilter(e.target.value)} />
+        <input className="filter" placeholder={`Search this ${deck.kind === "chapter" ? "chapter" : "deck"}`} value={filter} onChange={(e) => setFilter(e.target.value)} />
       )}
       <ul className="cards">
         {shown.map((c) => editing === c.id ? (

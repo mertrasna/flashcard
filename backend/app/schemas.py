@@ -14,7 +14,7 @@ class DeckOut(BaseModel):
     id: int
     name: str
     kind: str
-    level: str | None = None   # "A1" ... "C2" for chapter decks
+    level: str | None = None   # "A1" ... "C2" for chapter and general decks
     chapter: int | None = None
     card_count: int = 0
     can_edit: bool = False     # lets the page show or hide the edit controls
@@ -34,9 +34,21 @@ class ChapterOut(BaseModel):
     learned: int = 0
 
 
+class GeneralDeckOut(BaseModel):
+    """A built-in deck for everyone, e.g. "Top 100" (see app/general_decks.py)."""
+    deck_id: int
+    slug: str                  # in the address: /#/A1/top-100
+    name: str
+    card_count: int
+    due: int = 0
+    new: int = 0
+    learned: int = 0
+
+
 class LevelOut(BaseModel):
     code: str
-    chapters: list[ChapterOut]
+    chapters: list[ChapterOut]          # the class textbook, Kapitel 1-8
+    decks: list[GeneralDeckOut] = []    # built-in general decks
 
 
 def _blank_to_none(v):

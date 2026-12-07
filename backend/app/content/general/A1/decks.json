@@ -1,0 +1,15 @@
+[
+  {"slug": "top-100", "name": "Top 100", "file": "top-100.csv"},
+  {"slug": "top-101-300", "name": "Top 101–300", "file": "top-101-300.csv"},
+  {"slug": "ki-favorites", "name": "KI's favorites", "file": "ki-favorites.csv"},
+  {"slug": "begruessung-vorstellung", "name": "Begrüßung & Vorstellung", "file": "begruessung-vorstellung.csv"},
+  {"slug": "familie", "name": "Familie", "file": "familie.csv"},
+  {"slug": "zahlen-zeit", "name": "Zahlen & Zeit", "file": "zahlen-zeit.csv"},
+  {"slug": "essen-trinken", "name": "Essen & Trinken", "file": "essen-trinken.csv"},
+  {"slug": "wohnen", "name": "Wohnen", "file": "wohnen.csv"},
+  {"slug": "einkaufen-kleidung", "name": "Einkaufen & Kleidung", "file": "einkaufen-kleidung.csv"},
+  {"slug": "freizeit", "name": "Freizeit", "file": "freizeit.csv"},
+  {"slug": "reisen-verkehr", "name": "Reisen & Verkehr", "file": "reisen-verkehr.csv"},
+  {"slug": "koerper-gesundheit", "name": "Körper & Gesundheit", "file": "koerper-gesundheit.csv"},
+  {"slug": "arbeit-schule", "name": "Arbeit & Schule", "file": "arbeit-schule.csv"}
+]

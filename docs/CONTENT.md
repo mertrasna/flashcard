@@ -17,7 +17,7 @@ chapter 3), so you can send classmates a direct link to this week's chapter.
 
 | | Logged-in user | Admin |
 |---|---|---|
-| See levels, chapters and words | yes | yes |
+| See levels, chapters, built-in decks and words | yes | yes |
 | Study | yes | yes |
 | Add, edit, delete words | no | yes |
 | Import a CSV file | no | yes |
@@ -72,6 +72,45 @@ Rules:
 
 Making the file: in Excel or Numbers, type the header in row 1 and one word per
 row, then **File > Save As / Export > CSV (UTF-8)**. UTF-8 matters for ä, ö, ü and ß.
+
+## Built-in decks for everyone
+
+Next to the book chapters, each level can have **general decks** that come
+with the app, like *Top 100*, *KI's favorites* or *Familie*. They show up on
+the level page under **decks for everyone**, above the book chapters, with
+their own address (`/#/A1/top-100`).
+
+They live in the repo, not in the database:
+
+```
+backend/app/content/general/
+  A1/
+    decks.json         which decks, in which order, with their names
+    top-100.csv        one CSV per deck, same format as the import above
+    ...
+  B1/                  add a folder when a level gets decks
+```
+
+```json
+[
+  {"slug": "top-100", "name": "Top 100", "file": "top-100.csv"},
+  {"slug": "familie", "name": "Familie", "file": "familie.csv"}
+]
+```
+
+On every start the app makes the database match these files
+(`app/general_decks.py`). Words are matched by their German text, so fixing an
+English translation, the grammar or an example keeps everyone's progress;
+removing a row deletes that word and the progress on it. A deck removed from
+`decks.json` stays in the database until you delete it by hand.
+
+- Nobody can edit them in the app, not even admins: change the CSV and deploy.
+- The **slug** is the deck's permanent id. Don't change it once a deck is
+  live, or everyone's progress stays with the old deck. It can't be a number.
+- A broken file (bad article, a word in the file twice) fails the tests, so
+  Jenkins stops it before it reaches Azure.
+- Written by us, not copied from the Goethe or telc lists. The Top decks
+  follow general word frequency; Top 101–300 doesn't repeat Top 100.
 
 ## Personal decks
 

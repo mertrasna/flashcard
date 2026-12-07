@@ -2,10 +2,13 @@
 
 users / sessions   who is logged in (Phase 1)
 levels             A1, A2, B1, B2, C1, C2 (fixed, created by a migration)
-decks              a set of cards. Two kinds:
+decks              a set of cards. Three kinds:
                      chapter:  shared by the class, one per level + chapter (1-8),
                                only admins can change its cards
                      personal: owned by one user, private to them (Phase 3)
+                     general:  built-in decks per level for everyone ("Top 100",
+                               "Familie", ...), loaded from app/content/general/;
+                               read-only in the app, change the CSV files instead
 cards              one word: front = German, back = English, plus optional
                    grammar fields
 review_states      spaced repetition (Phase 4): where one user is with one
@@ -76,7 +79,7 @@ class Level(Base):
 
 
 CHAPTERS_PER_LEVEL = 8
-DECK_KINDS = ("chapter", "personal")
+DECK_KINDS = ("chapter", "personal", "general")
 
 
 class Deck(Base):
@@ -85,7 +88,9 @@ class Deck(Base):
         # At most one deck per level + chapter. (Personal decks have NULLs here,
         # and NULLs never clash in a unique constraint.)
         UniqueConstraint("level_id", "chapter", name="uq_decks_level_chapter"),
-        CheckConstraint("kind IN ('chapter', 'personal')", name="ck_decks_kind"),
+        # At most one general deck per level + slug.
+        UniqueConstraint("level_id", "slug", name="uq_decks_level_slug"),
+        CheckConstraint("kind IN ('chapter', 'personal', 'general')", name="ck_decks_kind"),
         CheckConstraint("chapter BETWEEN 1 AND 8", name="ck_decks_chapter_range"),
     )
 
@@ -94,6 +99,9 @@ class Deck(Base):
     kind: Mapped[str] = mapped_column(String(20), default="chapter")
     level_id: Mapped[int | None] = mapped_column(ForeignKey("levels.id"), default=None, index=True)
     chapter: Mapped[int | None] = mapped_column(Integer, default=None)
+    # General decks only: stable id within the level ("top-100") and sort order.
+    slug: Mapped[str | None] = mapped_column(String(100), default=None)
+    position: Mapped[int | None] = mapped_column(Integer, default=None)
     # Who owns a personal deck. Empty for chapter decks, which belong to the class.
     owner_id: Mapped[int | None] = mapped_column(
         ForeignKey("users.id", ondelete="CASCADE"), default=None, index=True

@@ -16,13 +16,13 @@ from fastapi.staticfiles import StaticFiles
 from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.orm import Session
 
-from . import auth, srs
+from . import auth, general_decks, srs
 from .csv_import import CsvError, parse_cards
 from .db import get_session
 from .migrate import upgrade_to_latest
 from .models import Card, Deck, Level, ReviewLog, ReviewState, User
 from .schemas import (
-    CardIn, CardOut, ChapterOut, DeckIn, DeckOut, ImportIn, ImportOut, LevelOut,
+    CardIn, CardOut, ChapterOut, DeckIn, DeckOut, GeneralDeckOut, ImportIn, ImportOut, LevelOut,
     ReviewIn, ReviewOut, StudyItem, StudyOut,
 )
 from .security import current_user
@@ -30,7 +30,8 @@ from .security import current_user
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    upgrade_to_latest()  # run any new database migrations first
+    upgrade_to_latest()     # run any new database migrations first
+    general_decks.sync()    # then load the built-in decks from app/content/general/
     yield
 
 
@@ -52,6 +53,8 @@ def health(session: Session = Depends(get_session)):
 # ---------- Who may do what ----------
 #
 #   chapter decks:  every logged-in user can read; only admins can change
+#   general decks:  every logged-in user can read; nobody can change them in
+#                   the app (they come from app/content/general/, see general_decks.py)
 #   personal decks: only the owner can read or change them. Admins can't see
 #                   other people's personal decks either.
 
@@ -60,12 +63,14 @@ MAX_CARDS_PER_DECK = 2000  # so nobody can fill the database by accident
 
 
 def can_read(user: User, deck: Deck) -> bool:
-    return deck.kind == "chapter" or deck.owner_id == user.id
+    return deck.kind in ("chapter", "general") or deck.owner_id == user.id
 
 
 def can_edit(user: User, deck: Deck) -> bool:
     if deck.kind == "chapter":
         return user.role == "admin"
+    if deck.kind == "general":
+        return False  # change the CSV files in app/content/general/ instead
     return deck.owner_id == user.id
 
 
@@ -75,8 +80,14 @@ def _get_deck(session: Session, deck_id: int, user: User, edit: bool = False) ->
     if deck is None or not can_read(user, deck):
         raise HTTPException(status_code=404, detail="Deck not found")
     if edit and not can_edit(user, deck):
-        raise HTTPException(status_code=403, detail="Only admins can change chapter words")
+        raise HTTPException(status_code=403, detail=_read_only(deck))
     return deck
+
+
+def _read_only(deck: Deck) -> str:
+    if deck.kind == "general":
+        return "Built-in decks can't be changed in the app"
+    return "Only admins can change chapter words"
 
 
 def _check_room(session: Session, deck_id: int, adding: int) -> None:
@@ -162,18 +173,21 @@ def _deck_out(session: Session, deck: Deck, user: User, day: Today) -> DeckOut:
 @api.get("/levels", response_model=list[LevelOut])
 def list_levels(session: Session = Depends(get_session), user: User = Depends(current_user),
                 day: Today = Depends(today)):
-    """All levels with their 8 chapters, word counts and the user's progress."""
+    """All levels with their 8 chapters and their general decks, word counts and the user's progress."""
     rows = session.execute(
-        select(Level.code, Deck.id, Deck.chapter, Deck.name)
+        select(Level.code, Deck.id, Deck.kind, Deck.chapter, Deck.slug, Deck.name)
         .join(Deck, Deck.level_id == Level.id)
-        .where(Deck.kind == "chapter")
-        .order_by(Level.position, Deck.chapter)
+        .where(Deck.kind.in_(("chapter", "general")))
+        .order_by(Level.position, Deck.chapter, Deck.position, Deck.id)
     ).all()
     stats = deck_stats(session, user, [r.id for r in rows], day)
     levels: dict[str, LevelOut] = {}
-    for code, deck_id, chapter, name in rows:
-        level = levels.setdefault(code, LevelOut(code=code, chapters=[]))
-        level.chapters.append(ChapterOut(deck_id=deck_id, chapter=chapter, name=name, **stats[deck_id]))
+    for code, deck_id, kind, chapter, slug, name in rows:
+        level = levels.setdefault(code, LevelOut(code=code, chapters=[], decks=[]))
+        if kind == "chapter":
+            level.chapters.append(ChapterOut(deck_id=deck_id, chapter=chapter, name=name, **stats[deck_id]))
+        else:
+            level.decks.append(GeneralDeckOut(deck_id=deck_id, slug=slug, name=name, **stats[deck_id]))
     return list(levels.values())
 
 
@@ -224,7 +238,7 @@ def delete_deck(deck_id: int, session: Session = Depends(get_session), user: Use
     """Delete one of your personal decks with all its words and review history."""
     deck = _get_deck(session, deck_id, user, edit=True)
     if deck.kind != "personal":
-        raise HTTPException(status_code=403, detail="Chapter decks can't be deleted")
+        raise HTTPException(status_code=403, detail="Only personal decks can be deleted")
     _forget_cards(session, select(Card.id).where(Card.deck_id == deck.id))
     session.delete(deck)  # its cards go with it (cascade in models.py)
     session.commit()
@@ -273,7 +287,7 @@ def _get_card(session: Session, card_id: int, user: User, edit: bool = True) -> 
     if card is None or not can_read(user, card.deck):
         raise HTTPException(status_code=404, detail="Card not found")
     if edit and not can_edit(user, card.deck):
-        raise HTTPException(status_code=403, detail="Only admins can change chapter words")
+        raise HTTPException(status_code=403, detail=_read_only(card.deck))
     return card
 
 

@@ -188,7 +188,7 @@ def test_migrations_upgrade_a_pre_alembic_database(anon):
     upgrade_to_latest()  # running again changes nothing
 
     with engine.connect() as db:
-        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0003"
+        assert db.execute(text("SELECT version_num FROM alembic_version")).scalar() == "0004"
         assert db.execute(text("SELECT COUNT(*) FROM cards")).scalar() == 0
         assert db.execute(text("SELECT COUNT(*) FROM decks WHERE kind = 'chapter'")).scalar() == 48
         assert db.execute(text("SELECT COUNT(*) FROM decks WHERE name = 'old deck'")).scalar() == 0
