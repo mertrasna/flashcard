@@ -149,6 +149,30 @@ header .email { font-size: 14px; }
 .my-decks { margin-top: 36px; }
 .my-decks .row { margin-bottom: 14px; }
 
+/* "Did you know?": an index card with the red margin line down the left. */
+.fun-fact {
+  position: relative; display: flex; gap: 14px; align-items: flex-start;
+  margin: -8px 0 32px; padding: 16px 18px 16px 26px;
+  background: var(--sheet); border: 1px solid var(--line); border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+.fun-fact::before { content: ""; position: absolute; inset: 0 auto 0 12px; width: 2px; background: var(--margin); }
+.fun-fact .emoji { font-size: 34px; line-height: 1.2; flex: none; }
+.fun-fact > div { flex: 1; min-width: 0; }
+.fun-fact .eyebrow { display: block; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-ink); margin-bottom: 4px; }
+.fun-fact .de { margin: 0; font-family: var(--serif); font-size: 19px; line-height: 1.35; color: var(--ink); }
+.fun-fact .en { margin: 4px 0 0; font-size: 14px; color: var(--ink-soft); }
+.fun-fact .link { flex: none; align-self: flex-end; font-size: 14px; white-space: nowrap; }
+@media (max-width: 560px) {
+  .fun-fact { flex-wrap: wrap; padding-right: 16px; }
+  .fun-fact .emoji { font-size: 28px; }
+  .fun-fact > div { flex: 1 1 0; }
+  .fun-fact .de { font-size: 18px; }
+  .fun-fact .link { margin-left: auto; margin-top: -4px; }
+  .fun-fact::after { content: ""; order: 1; flex-basis: 100%; height: 0; }
+  .fun-fact .link { order: 2; }
+}
+
 /* ---------- Tiles (levels, chapters, decks) ---------- */
 .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 14px; }
 .tile {

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api.js";
 import Legal, { LEGAL_PATHS, LegalLinks } from "./Legal.jsx";
+import { FUN_FACTS, factOfTheDay } from "./funFacts.js";
 
 const LOGIN_ERRORS = {
   google: "Google sign-in didn't work. Please try again.",
@@ -167,6 +168,23 @@ function Progress({ learned, total }) {
   );
 }
 
+// A small "Did you know?" card: one fun fact in easy German, English below.
+function FunFact() {
+  const [i, setI] = useState(factOfTheDay);
+  const fact = FUN_FACTS[i];
+  return (
+    <aside className="fun-fact" aria-label="Did you know?">
+      <span className="emoji" aria-hidden="true">{fact.emoji}</span>
+      <div>
+        <span className="eyebrow">Wusstest du? · Did you know?</span>
+        <p className="de" lang="de">{fact.de}</p>
+        <p className="en">{fact.en}</p>
+      </div>
+      <button className="link" onClick={() => setI((i + 1) % FUN_FACTS.length)}>Noch einer →</button>
+    </aside>
+  );
+}
+
 const sum = (list, key) => list.reduce((n, x) => n + x[key], 0);
 
 function Home({ levels, myDecks, onChanged, onError }) {
@@ -195,6 +213,8 @@ function Home({ levels, myDecks, onChanged, onError }) {
             : "Nothing due right now. Schön! Pick a chapter to learn new words."}
         </p>
       </section>
+
+      <FunFact />
 
       <section>
         <h2 className="title">Choose your level</h2>
