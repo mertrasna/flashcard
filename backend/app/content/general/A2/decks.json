@@ -1,0 +1,11 @@
+[
+  {"slug": "top-301-500", "name": "Top 301–500", "file": "top-301-500.csv"},
+  {"slug": "ki-favorites", "name": "KI's favorites", "file": "ki-favorites.csv"},
+  {"slug": "gefuehle-charakter", "name": "Gefühle & Charakter", "file": "gefuehle-charakter.csv"},
+  {"slug": "wetter-natur", "name": "Wetter & Natur", "file": "wetter-natur.csv"},
+  {"slug": "medien-technik", "name": "Medien & Technik", "file": "medien-technik.csv"},
+  {"slug": "kueche-kochen", "name": "Küche & Kochen", "file": "kueche-kochen.csv"},
+  {"slug": "feste-traditionen", "name": "Feste & Traditionen", "file": "feste-traditionen.csv"},
+  {"slug": "beruf-bewerbung", "name": "Beruf & Bewerbung", "file": "beruf-bewerbung.csv"},
+  {"slug": "stadt-aemter", "name": "Stadt & Ämter", "file": "stadt-aemter.csv"}
+]

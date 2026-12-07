@@ -89,9 +89,9 @@ def test_regular_user_can_read_but_not_change(admin):
 
 
 def test_missing_deck_returns_404(admin):
-    assert admin.get("/api/decks/999/cards").status_code == 404
-    assert admin.post("/api/decks/999/cards", json=HAUS).status_code == 404
-    assert admin.put("/api/cards/999", json=HAUS).status_code == 404
+    assert admin.get("/api/decks/999999999/cards").status_code == 404
+    assert admin.post("/api/decks/999999999/cards", json=HAUS).status_code == 404
+    assert admin.put("/api/cards/999999999", json=HAUS).status_code == 404
 
 
 def test_personal_deck_is_private(client):

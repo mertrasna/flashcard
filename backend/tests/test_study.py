@@ -146,7 +146,7 @@ def test_rating_must_be_1_to_4(client, clock):
     card_id = client.post(f"/api/decks/{deck_id}/cards", json=HAUS).json()["id"]
     assert client.post(f"/api/cards/{card_id}/review", json={"rating": 0}).status_code == 422
     assert client.post(f"/api/cards/{card_id}/review", json={"rating": 5}).status_code == 422
-    assert client.post("/api/cards/999/review", json={"rating": 3}).status_code == 404
+    assert client.post("/api/cards/999999999/review", json={"rating": 3}).status_code == 404
 
 
 def test_unknown_time_zone_falls_back_to_utc(client):

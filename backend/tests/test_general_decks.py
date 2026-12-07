@@ -26,6 +26,12 @@ def test_shipped_files_are_valid():
     assert not first & {c.front for c in top["top-101-300"]["cards"]}
 
 
+def test_a2_does_not_repeat_a1_words():
+    levels = general_decks.load_files()
+    words = lambda code: {c.front for d in levels[code] for c in d["cards"]}  # noqa: E731
+    assert words("A2") and not words("A1") & words("A2")
+
+
 def test_levels_list_general_decks_next_to_chapters(client):
     level = a1(client)
     assert len(level["chapters"]) == 8
@@ -36,6 +42,8 @@ def test_levels_list_general_decks_next_to_chapters(client):
     # Levels without content have no general decks yet.
     c2 = next(l for l in client.get("/api/levels").json() if l["code"] == "C2")
     assert c2["decks"] == []
+    a2 = next(l for l in client.get("/api/levels").json() if l["code"] == "A2")
+    assert a2["decks"][0]["slug"] == "top-301-500" and a2["decks"][0]["card_count"] == 200
 
 
 def test_everyone_can_study_general_decks(client):
