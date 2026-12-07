@@ -307,6 +307,23 @@ header .email { font-size: 14px; }
 kbd { font-family: var(--sans); font-size: 12px; border: 1px solid var(--line); border-bottom-width: 2px;
   border-radius: 5px; padding: 0 5px; background: var(--sheet); }
 
+/* ---------- Privacy / terms ---------- */
+.legal .brand { text-decoration: none; color: var(--ink); }
+.legal .sheet {
+  background: var(--sheet); border: 1px solid var(--line); border-radius: 18px;
+  padding: 28px 30px; box-shadow: var(--shadow); line-height: 1.6;
+}
+.legal h2 { font-size: 30px; }
+.legal h3 { font-size: 19px; margin: 26px 0 6px; }
+.legal p { margin: 0 0 10px; }
+.legal .updated { font-size: 14px; margin-bottom: 18px; }
+.legal .bullets { list-style: disc; padding-left: 22px; margin: 0 0 10px; }
+.legal .bullets li { margin-bottom: 6px; }
+.legal a { color: var(--accent-ink); }
+.legal-links { display: flex; justify-content: center; gap: 10px; margin-top: 36px; font-size: 14px; color: var(--ink-soft); }
+.legal-links a { color: var(--ink-soft); }
+.legal-links a:hover { color: var(--accent-ink); }
+
 /* ---------- Login ---------- */
 .login { max-width: 420px; padding-top: 8vh; }
 .login .sheet {
@@ -361,4 +378,5 @@ a.google:hover { border-color: var(--accent); transform: translateY(-1px); }
   .study-bar .progress { width: 100%; }
   .login { padding-top: 4vh; }
   .login .sheet { padding: 22px 18px; }
+  .legal .sheet { padding: 22px 18px; }
 }

@@ -10,6 +10,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, FastAPI, Header, HTTPException
+from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import and_, case, delete, func, select, text
 from sqlalchemy.orm import Session
@@ -357,6 +358,17 @@ app.include_router(api)
 # ---------- Frontend ----------
 
 STATIC_DIR = Path(__file__).resolve().parent.parent / "static"
+# Pages the React app draws from the address itself (not from a #hash), so a
+# direct visit or a refresh has to get index.html too, not a 404.
+SPA_PAGES = ("/privacy", "/terms")
+
+
+def _spa_index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
 if STATIC_DIR.is_dir():
+    for _page in SPA_PAGES:
+        app.add_api_route(_page, _spa_index, methods=["GET"], include_in_schema=False)
     # html=True serves index.html for "/", so the React app loads at the root URL.
     app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="frontend")

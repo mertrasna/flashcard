@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api, setUnauthorizedHandler } from "./api.js";
+import Legal, { LEGAL_PATHS, LegalLinks } from "./Legal.jsx";
 
 const LOGIN_ERRORS = {
   google: "Google sign-in didn't work. Please try again.",
@@ -62,6 +63,15 @@ function greeting() {
 }
 
 export default function App() {
+  // /privacy and /terms are public: show them without checking the login.
+  const path = window.location.pathname.replace(/\/+$/, "");
+  if (LEGAL_PATHS.includes(path)) {
+    return <Legal path={path} brand={<><Logo /><span className="wordmark">Vokabel<em>buch</em></span></>} />;
+  }
+  return <Notebook />;
+}
+
+function Notebook() {
   // undefined = still checking, null = logged out, object = logged in
   const [user, setUser] = useState(undefined);
   const [place, setPlace] = useState(readHash);
@@ -127,6 +137,7 @@ export default function App() {
       )}
       {error && <p className="error">{error}</p>}
       {content}
+      <LegalLinks />
     </main>
   );
 }
@@ -779,6 +790,7 @@ function Login({ onLogin }) {
           </button>
         </p>
       </div>
+      <LegalLinks />
     </main>
   );
 }
